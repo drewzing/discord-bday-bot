@@ -18,6 +18,27 @@ posts an announcement in a configured channel each day a birthday occurs.
 
 The SQLite database is persisted at `./data/discord-bday-bot.db` on the host.
 
+## First-run checklist
+
+Once the bot is online and its slash commands have synced (may take a few minutes
+the first time), an admin needs to:
+
+1. `/setchannel` — point the bot at the channel where announcements should post.
+2. `/setmessage` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
+3. `/importbirthdays` — paste in the existing friend group's birthdays, one
+   `<@user> MM/DD` per line, to backfill everyone at once.
+4. `/testbirthday silent:true` — post a preview in the configured channel
+   without pinging `@everyone`, to confirm formatting looks right.
+
+## Running a second server
+
+Each deployment is a single, self-contained instance: one bot token, one `.env`,
+one SQLite file. There's no multi-guild support within a single running bot — to
+cover a different Discord server, deploy a second instance from the same codebase
+with its own bot token and its own `data/` volume (e.g. a second `docker compose`
+project directory, or a second service block with a different `env_file` and
+volume path). The two instances never share data.
+
 ## Commands
 
 | Command | Who | Description |

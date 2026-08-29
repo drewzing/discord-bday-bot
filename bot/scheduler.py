@@ -105,19 +105,26 @@ def start_loop(bot, config) -> None:
     from zoneinfo import ZoneInfo
 
     tz = ZoneInfo(config.timezone)
-    conn = db.get_connection(config.db_path)
     poster = DiscordPoster(bot)
     logger = logging.getLogger("discord_bday_bot")
 
     @tasks.loop(minutes=1)
     async def _tick():
         now = datetime.now(tz)
-        await perform_daily_check(conn, poster, now, config.announce_hour, config.announce_minute, logger)
+        conn = db.get_connection(config.db_path)
+        try:
+            await perform_daily_check(conn, poster, now, config.announce_hour, config.announce_minute, logger)
+        finally:
+            conn.close()
 
     @_tick.before_loop
     async def _startup():
         await bot.wait_until_ready()
         today = datetime.now(tz).date()
-        await perform_startup_catchup(conn, poster, today, logger)
+        conn = db.get_connection(config.db_path)
+        try:
+            await perform_startup_catchup(conn, poster, today, logger)
+        finally:
+            conn.close()
 
     _tick.start()

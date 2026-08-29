@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -7,6 +8,8 @@ from discord.ext import commands
 
 from bot import announce, db
 from bot.scheduler import build_todays_message
+
+logger = logging.getLogger("discord_bday_bot")
 
 
 class AdminCog(commands.Cog):
@@ -22,6 +25,7 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="setchannel", description="Set the birthday announcement channel")
     @app_commands.describe(channel="Channel to post birthday announcements in")
+    @app_commands.default_permissions(manage_guild=True)
     async def setchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
@@ -32,6 +36,7 @@ class AdminCog(commands.Cog):
 
         conn = self._get_conn()
         db.set_config_value(conn, "announcement_channel_id", str(channel.id))
+        logger.info("setchannel: %s set announcement channel to %s", interaction.user.id, channel.id)
 
         await interaction.response.send_message(
             f"Announcement channel set to {channel.mention}.", ephemeral=True
@@ -39,6 +44,7 @@ class AdminCog(commands.Cog):
 
     @app_commands.command(name="setmessage", description="Set the birthday announcement message template")
     @app_commands.describe(template="Message template; must include {name}")
+    @app_commands.default_permissions(manage_guild=True)
     async def setmessage(self, interaction: discord.Interaction, template: str):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
@@ -55,6 +61,7 @@ class AdminCog(commands.Cog):
 
         conn = self._get_conn()
         db.set_config_value(conn, "message_template", template)
+        logger.info("setmessage: %s updated the message template", interaction.user.id)
 
         await interaction.response.send_message(
             f"Message template updated to: {template}", ephemeral=True
@@ -65,6 +72,7 @@ class AdminCog(commands.Cog):
         description="Trigger today's birthday announcement logic on demand",
     )
     @app_commands.describe(silent="If true, posts without the @everyone ping (default: false)")
+    @app_commands.default_permissions(manage_guild=True)
     async def testbirthday(self, interaction: discord.Interaction, silent: bool = False):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(

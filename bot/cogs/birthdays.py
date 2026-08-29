@@ -1,3 +1,4 @@
+import logging
 import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -7,6 +8,8 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot import db, dates
+
+logger = logging.getLogger("discord_bday_bot")
 
 _IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
 
@@ -62,6 +65,7 @@ class BirthdaysCog(commands.Cog):
 
         conn = self._get_conn()
         db.upsert_birthday(conn, target.id, month, day)
+        logger.info("setbirthday: %s set %s's birthday to %s/%s", interaction.user.id, target.id, month, day)
 
         await interaction.response.send_message(
             f"Birthday for {target.mention} set to {month}/{day}.",
@@ -92,6 +96,7 @@ class BirthdaysCog(commands.Cog):
         deleted = db.delete_birthday(conn, target.id)
 
         if deleted:
+            logger.info("removebirthday: %s removed %s's birthday", interaction.user.id, target.id)
             await interaction.response.send_message(
                 f"Removed the birthday for {target.mention}.", ephemeral=True
             )
@@ -103,7 +108,9 @@ class BirthdaysCog(commands.Cog):
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
         conn = self._get_conn()
-        db.delete_birthday(conn, member.id)
+        deleted = db.delete_birthday(conn, member.id)
+        if deleted:
+            logger.info("on_member_remove: cleaned up birthday for departed member %s", member.id)
 
     @app_commands.command(name="mybirthday", description="View your currently stored birthday")
     async def mybirthday(self, interaction: discord.Interaction):
@@ -141,6 +148,7 @@ class BirthdaysCog(commands.Cog):
         description="Bulk-add/update birthdays, one '<@user> MM/DD' entry per line",
     )
     @app_commands.describe(entries="One entry per line: <@user> MM/DD")
+    @app_commands.default_permissions(manage_guild=True)
     async def importbirthdays(self, interaction: discord.Interaction, entries: str):
         if not interaction.user.guild_permissions.manage_guild:
             await interaction.response.send_message(
@@ -167,6 +175,11 @@ class BirthdaysCog(commands.Cog):
                 continue
             db.upsert_birthday(conn, user_id, month, day)
             succeeded += 1
+
+        logger.info(
+            "importbirthdays: %s imported %s entries (%s skipped)",
+            interaction.user.id, succeeded, len(skipped),
+        )
 
         summary = f"Import complete: {succeeded} succeeded, {len(skipped)} skipped."
         if skipped:
