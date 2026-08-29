@@ -1,0 +1,35 @@
+import logging
+
+import discord
+from discord.ext import commands
+
+from bot.config import Config, load_config
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("discord_bday_bot")
+
+
+def build_bot(config: Config) -> commands.Bot:
+    intents = discord.Intents.default()
+    intents.guilds = True
+    intents.members = True
+    intents.message_content = False
+
+    bot = commands.Bot(command_prefix="!", intents=intents)
+    bot.config = config
+
+    @bot.event
+    async def setup_hook():
+        logger.info("setup_hook: no cogs registered yet")
+
+    return bot
+
+
+def run() -> None:
+    config = load_config()
+    bot = build_bot(config)
+    bot.run(config.discord_token)
+
+
+if __name__ == "__main__":
+    run()
