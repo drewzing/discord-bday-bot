@@ -20,7 +20,11 @@ def build_bot(config: Config) -> commands.Bot:
 
     @bot.event
     async def setup_hook():
-        logger.info("setup_hook: no cogs registered yet")
+        from bot.cogs.birthdays import BirthdaysCog
+
+        await bot.add_cog(BirthdaysCog(bot, config.db_path))
+        await bot.tree.sync()
+        logger.info("setup_hook: BirthdaysCog registered, commands synced")
 
     return bot
 
