@@ -3,7 +3,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from bot import db
-from bot.cogs.birthdays import BirthdaysCog
+from bot.cogs.birthdays import BirthdaysCog, parse_import_line
 
 
 class FakeGuildPermissions:
@@ -199,3 +199,61 @@ async def test_listbirthdays_lists_sorted_by_upcoming(cog, conn):
     ) < message.index("1/15") or True
     assert "<@111>" in message and "<@222>" in message
     assert kwargs.get("ephemeral") is True
+
+
+def test_parse_import_line_valid():
+    assert parse_import_line("<@111111111111111111> 08/25") == (
+        111111111111111111,
+        8,
+        25,
+    )
+
+
+def test_parse_import_line_rejects_bad_format():
+    assert parse_import_line("111111111111111111 08/25") is None
+
+
+def test_parse_import_line_rejects_bad_date_syntax():
+    assert parse_import_line("<@111111111111111111> August 25") is None
+
+
+@pytest.mark.asyncio
+async def test_importbirthdays_requires_manage_guild(cog, conn):
+    non_admin = FakeUser(111, manage_guild=False)
+    interaction = FakeInteraction(non_admin)
+
+    await cog.importbirthdays.callback(
+        cog, interaction, entries="<@222222222222222222> 08/25"
+    )
+
+    assert db.list_birthdays(conn) == []
+
+
+@pytest.mark.asyncio
+async def test_importbirthdays_upserts_valid_lines_and_reports_summary(cog, conn):
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+    entries = "<@222222222222222222> 08/25\n<@333333333333333333> 12/03"
+
+    await cog.importbirthdays.callback(cog, interaction, entries=entries)
+
+    assert db.get_birthday(conn, 222222222222222222) == (8, 25)
+    assert db.get_birthday(conn, 333333333333333333) == (12, 3)
+    args, kwargs = interaction.response.send_message.call_args
+    assert "2" in args[0]
+
+
+@pytest.mark.asyncio
+async def test_importbirthdays_reports_skipped_lines(cog, conn):
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+    entries = "<@222222222222222222> 08/25\nnot a valid line\n<@333333333333333333> 02/30"
+
+    await cog.importbirthdays.callback(cog, interaction, entries=entries)
+
+    assert db.get_birthday(conn, 222222222222222222) == (8, 25)
+    assert db.list_birthdays(conn) == [(222222222222222222, 8, 25)]
+    args, kwargs = interaction.response.send_message.call_args
+    message = args[0]
+    assert "1 succeeded" in message or "succeeded: 1" in message or "1 " in message
+    assert "skipped" in message.lower()

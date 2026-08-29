@@ -1,3 +1,4 @@
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -6,6 +7,16 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot import db, dates
+
+_IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
+
+
+def parse_import_line(line: str) -> tuple[int, int, int] | None:
+    match = _IMPORT_LINE_RE.match(line.strip())
+    if not match:
+        return None
+    user_id, month, day = match.groups()
+    return int(user_id), int(month), int(day)
 
 
 class BirthdaysCog(commands.Cog):
@@ -124,3 +135,41 @@ class BirthdaysCog(commands.Cog):
         lines = [f"<@{user_id}> — {month}/{day}" for user_id, month, day in ordered]
 
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
+
+    @app_commands.command(
+        name="importbirthdays",
+        description="Bulk-add/update birthdays, one '<@user> MM/DD' entry per line",
+    )
+    @app_commands.describe(entries="One entry per line: <@user> MM/DD")
+    async def importbirthdays(self, interaction: discord.Interaction, entries: str):
+        if not interaction.user.guild_permissions.manage_guild:
+            await interaction.response.send_message(
+                "You need the Manage Server permission to import birthdays.",
+                ephemeral=True,
+            )
+            return
+
+        conn = self._get_conn()
+        succeeded = 0
+        skipped: list[str] = []
+
+        for raw_line in entries.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parsed = parse_import_line(line)
+            if parsed is None:
+                skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
+                continue
+            user_id, month, day = parsed
+            if not dates.is_valid_month_day(month, day):
+                skipped.append(f"`{line}` — invalid date")
+                continue
+            db.upsert_birthday(conn, user_id, month, day)
+            succeeded += 1
+
+        summary = f"Import complete: {succeeded} succeeded, {len(skipped)} skipped."
+        if skipped:
+            summary += "\n" + "\n".join(skipped)
+
+        await interaction.response.send_message(summary, ephemeral=True)
