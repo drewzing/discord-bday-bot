@@ -90,3 +90,19 @@ class BirthdaysCog(commands.Cog):
     async def on_member_remove(self, member: discord.Member):
         conn = self._get_conn()
         db.delete_birthday(conn, member.id)
+
+    @app_commands.command(name="mybirthday", description="View your currently stored birthday")
+    async def mybirthday(self, interaction: discord.Interaction):
+        conn = self._get_conn()
+        birthday = db.get_birthday(conn, interaction.user.id)
+
+        if birthday is None:
+            await interaction.response.send_message(
+                "You have no birthday on file. Set one with /setbirthday.", ephemeral=True
+            )
+            return
+
+        month, day = birthday
+        await interaction.response.send_message(
+            f"Your birthday is set to {month}/{day}.", ephemeral=True
+        )

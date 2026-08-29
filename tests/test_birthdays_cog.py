@@ -146,3 +146,28 @@ async def test_on_member_remove_deletes_birthday(cog, conn):
     await cog.on_member_remove(member)
 
     assert db.get_birthday(conn, 111) is None
+
+
+@pytest.mark.asyncio
+async def test_mybirthday_shows_stored_birthday(cog, conn):
+    db.upsert_birthday(conn, 111, 8, 25)
+    user = FakeUser(111)
+    interaction = FakeInteraction(user)
+
+    await cog.mybirthday.callback(cog, interaction)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert "8/25" in args[0]
+    assert kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+async def test_mybirthday_when_none_set(cog, conn):
+    user = FakeUser(111)
+    interaction = FakeInteraction(user)
+
+    await cog.mybirthday.callback(cog, interaction)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert "no birthday" in args[0].lower()
+    assert kwargs.get("ephemeral") is True
