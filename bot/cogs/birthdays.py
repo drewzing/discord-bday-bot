@@ -53,3 +53,40 @@ class BirthdaysCog(commands.Cog):
             f"Birthday for {target.mention} set to {month}/{day}.",
             ephemeral=True,
         )
+
+    @app_commands.command(
+        name="removebirthday",
+        description="Remove your birthday (admins can remove another member's with the user option)",
+    )
+    @app_commands.describe(user="Member to remove (requires Manage Server permission)")
+    async def removebirthday(
+        self,
+        interaction: discord.Interaction,
+        user: discord.Member | None = None,
+    ):
+        target = user or interaction.user
+
+        if user is not None and user.id != interaction.user.id:
+            if not interaction.user.guild_permissions.manage_guild:
+                await interaction.response.send_message(
+                    "You need the Manage Server permission to remove another member's birthday.",
+                    ephemeral=True,
+                )
+                return
+
+        conn = self._get_conn()
+        deleted = db.delete_birthday(conn, target.id)
+
+        if deleted:
+            await interaction.response.send_message(
+                f"Removed the birthday for {target.mention}.", ephemeral=True
+            )
+        else:
+            await interaction.response.send_message(
+                f"{target.mention} has no birthday on file.", ephemeral=True
+            )
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: discord.Member):
+        conn = self._get_conn()
+        db.delete_birthday(conn, member.id)

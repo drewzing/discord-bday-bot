@@ -86,3 +86,63 @@ async def test_setbirthday_non_admin_cannot_set_other_users_birthday(cog, conn):
     args, kwargs = interaction.response.send_message.call_args
     assert "permission" in args[0].lower()
     assert kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+async def test_removebirthday_removes_own(cog, conn):
+    db.upsert_birthday(conn, 111, 8, 25)
+    user = FakeUser(111)
+    interaction = FakeInteraction(user)
+
+    await cog.removebirthday.callback(cog, interaction, user=None)
+
+    assert db.get_birthday(conn, 111) is None
+    args, kwargs = interaction.response.send_message.call_args
+    assert kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+async def test_removebirthday_when_none_set(cog, conn):
+    user = FakeUser(111)
+    interaction = FakeInteraction(user)
+
+    await cog.removebirthday.callback(cog, interaction, user=None)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert "no birthday" in args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_removebirthday_admin_removes_others(cog, conn):
+    db.upsert_birthday(conn, 222, 12, 3)
+    admin = FakeUser(111, manage_guild=True)
+    target = FakeUser(222)
+    interaction = FakeInteraction(admin)
+
+    await cog.removebirthday.callback(cog, interaction, user=target)
+
+    assert db.get_birthday(conn, 222) is None
+
+
+@pytest.mark.asyncio
+async def test_removebirthday_non_admin_cannot_remove_others(cog, conn):
+    db.upsert_birthday(conn, 222, 12, 3)
+    non_admin = FakeUser(111, manage_guild=False)
+    target = FakeUser(222)
+    interaction = FakeInteraction(non_admin)
+
+    await cog.removebirthday.callback(cog, interaction, user=target)
+
+    assert db.get_birthday(conn, 222) == (12, 3)
+    args, kwargs = interaction.response.send_message.call_args
+    assert "permission" in args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_on_member_remove_deletes_birthday(cog, conn):
+    db.upsert_birthday(conn, 111, 8, 25)
+    member = FakeUser(111)
+
+    await cog.on_member_remove(member)
+
+    assert db.get_birthday(conn, 111) is None
