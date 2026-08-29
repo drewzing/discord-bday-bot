@@ -99,3 +99,57 @@ async def test_setmessage_stores_valid_template(cog, conn):
     await cog.setmessage.callback(cog, interaction, template="Hi {name}!")
 
     assert db.get_config_value(conn, "message_template") == "Hi {name}!"
+
+
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+
+@pytest.mark.asyncio
+async def test_testbirthday_requires_manage_guild(cog, conn):
+    non_admin = FakeUser(111, manage_guild=False)
+    interaction = FakeInteraction(non_admin)
+
+    await cog.testbirthday.callback(cog, interaction, silent=False)
+
+    interaction.response.send_message.assert_awaited_once()
+    args, kwargs = interaction.response.send_message.call_args
+    assert "permission" in args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_testbirthday_no_match_reports_nothing_to_announce(cog, conn):
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+
+    await cog.testbirthday.callback(cog, interaction, silent=False)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert "no birthdays today" in args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_testbirthday_not_silent_includes_everyone(cog, conn, monkeypatch):
+    today = datetime.now(ZoneInfo("UTC")).date()
+    db.upsert_birthday(conn, 111, today.month, today.day)
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+
+    await cog.testbirthday.callback(cog, interaction, silent=False)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert args[0].startswith("@everyone")
+
+
+@pytest.mark.asyncio
+async def test_testbirthday_silent_omits_everyone(cog, conn):
+    today = datetime.now(ZoneInfo("UTC")).date()
+    db.upsert_birthday(conn, 111, today.month, today.day)
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+
+    await cog.testbirthday.callback(cog, interaction, silent=True)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert not args[0].startswith("@everyone")
+    assert "<@111>" in args[0]

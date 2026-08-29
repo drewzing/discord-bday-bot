@@ -1,8 +1,12 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import discord
 from discord import app_commands
 from discord.ext import commands
 
 from bot import announce, db
+from bot.scheduler import build_todays_message
 
 
 class AdminCog(commands.Cog):
@@ -55,3 +59,31 @@ class AdminCog(commands.Cog):
         await interaction.response.send_message(
             f"Message template updated to: {template}", ephemeral=True
         )
+
+    @app_commands.command(
+        name="testbirthday",
+        description="Trigger today's birthday announcement logic on demand",
+    )
+    @app_commands.describe(silent="If true, posts without the @everyone ping (default: false)")
+    async def testbirthday(self, interaction: discord.Interaction, silent: bool = False):
+        if not self._require_manage_guild(interaction):
+            await interaction.response.send_message(
+                "You need the Manage Server permission to run /testbirthday.",
+                ephemeral=True,
+            )
+            return
+
+        conn = self._get_conn()
+        today = datetime.now(ZoneInfo("UTC")).date()
+        message = build_todays_message(conn, today)
+
+        if message is None:
+            await interaction.response.send_message(
+                "No birthdays today — nothing to announce.", ephemeral=True
+            )
+            return
+
+        if silent:
+            await interaction.response.send_message(message)
+        else:
+            await interaction.response.send_message(f"@everyone {message}")
