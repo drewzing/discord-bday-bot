@@ -2,7 +2,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot import db
+from bot import announce, db
 
 
 class AdminCog(commands.Cog):
@@ -31,4 +31,27 @@ class AdminCog(commands.Cog):
 
         await interaction.response.send_message(
             f"Announcement channel set to {channel.mention}.", ephemeral=True
+        )
+
+    @app_commands.command(name="setmessage", description="Set the birthday announcement message template")
+    @app_commands.describe(template="Message template; must include {name}")
+    async def setmessage(self, interaction: discord.Interaction, template: str):
+        if not self._require_manage_guild(interaction):
+            await interaction.response.send_message(
+                "You need the Manage Server permission to set the message template.",
+                ephemeral=True,
+            )
+            return
+
+        if not announce.template_is_valid(template):
+            await interaction.response.send_message(
+                "That template must include a {name} placeholder.", ephemeral=True
+            )
+            return
+
+        conn = self._get_conn()
+        db.set_config_value(conn, "message_template", template)
+
+        await interaction.response.send_message(
+            f"Message template updated to: {template}", ephemeral=True
         )
