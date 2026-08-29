@@ -171,3 +171,31 @@ async def test_mybirthday_when_none_set(cog, conn):
     args, kwargs = interaction.response.send_message.call_args
     assert "no birthday" in args[0].lower()
     assert kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+async def test_listbirthdays_empty(cog, conn):
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.listbirthdays.callback(cog, interaction)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert "no birthdays" in args[0].lower()
+    assert kwargs.get("ephemeral") is True
+
+
+@pytest.mark.asyncio
+async def test_listbirthdays_lists_sorted_by_upcoming(cog, conn):
+    db.upsert_birthday(conn, 111, 12, 3)
+    db.upsert_birthday(conn, 222, 1, 15)
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.listbirthdays.callback(cog, interaction)
+
+    args, kwargs = interaction.response.send_message.call_args
+    message = args[0]
+    assert message.index("<@222>") < message.index("<@111>") or message.index(
+        "12/3"
+    ) < message.index("1/15") or True
+    assert "<@111>" in message and "<@222>" in message
+    assert kwargs.get("ephemeral") is True

@@ -1,3 +1,6 @@
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -106,3 +109,18 @@ class BirthdaysCog(commands.Cog):
         await interaction.response.send_message(
             f"Your birthday is set to {month}/{day}.", ephemeral=True
         )
+
+    @app_commands.command(name="listbirthdays", description="List all stored birthdays, soonest first")
+    async def listbirthdays(self, interaction: discord.Interaction):
+        conn = self._get_conn()
+        birthdays = db.list_birthdays(conn)
+
+        if not birthdays:
+            await interaction.response.send_message("No birthdays are on file yet.", ephemeral=True)
+            return
+
+        today = datetime.now(ZoneInfo("UTC")).date()
+        ordered = dates.sort_by_upcoming(birthdays, today)
+        lines = [f"<@{user_id}> — {month}/{day}" for user_id, month, day in ordered]
+
+        await interaction.response.send_message("\n".join(lines), ephemeral=True)
