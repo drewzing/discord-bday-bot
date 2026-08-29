@@ -153,3 +153,56 @@ async def test_testbirthday_silent_omits_everyone(cog, conn):
     args, kwargs = interaction.response.send_message.call_args
     assert not args[0].startswith("@everyone")
     assert "<@111>" in args[0]
+
+
+@pytest.fixture
+def tz_cog(conn, monkeypatch):
+    instance = AdminCog(bot=None, db_path=":memory:", timezone="America/New_York")
+    monkeypatch.setattr(instance, "_get_conn", lambda: conn)
+    return instance
+
+
+@pytest.mark.asyncio
+async def test_setannouncetime_requires_manage_guild(cog, conn):
+    non_admin = FakeUser(111, manage_guild=False)
+    interaction = FakeInteraction(non_admin)
+
+    await cog.setannouncetime.callback(cog, interaction, hour=9, minute=0)
+
+    assert db.get_config_value(conn, "announce_hour") is None
+    args, kwargs = interaction.response.send_message.call_args
+    assert "permission" in args[0].lower()
+
+
+@pytest.mark.asyncio
+async def test_setannouncetime_stores_hour_and_minute(cog, conn):
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+
+    await cog.setannouncetime.callback(cog, interaction, hour=14, minute=30)
+
+    assert db.get_config_value(conn, "announce_hour") == "14"
+    assert db.get_config_value(conn, "announce_minute") == "30"
+
+
+@pytest.mark.asyncio
+async def test_setannouncetime_minute_defaults_to_zero(cog, conn):
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+
+    await cog.setannouncetime.callback(cog, interaction, hour=9)
+
+    assert db.get_config_value(conn, "announce_hour") == "9"
+    assert db.get_config_value(conn, "announce_minute") == "0"
+
+
+@pytest.mark.asyncio
+async def test_setannouncetime_reply_states_configured_timezone(tz_cog, conn):
+    admin = FakeUser(111, manage_guild=True)
+    interaction = FakeInteraction(admin)
+
+    await tz_cog.setannouncetime.callback(tz_cog, interaction, hour=9, minute=5)
+
+    args, kwargs = interaction.response.send_message.call_args
+    assert "09:05" in args[0]
+    assert "America/New_York" in args[0]

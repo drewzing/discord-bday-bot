@@ -85,7 +85,12 @@ async def perform_daily_check(
     if last_checked is not None and last_checked >= today:
         return
 
-    if (now.hour, now.minute) < (announce_hour, announce_minute):
+    configured_hour = db.get_config_value(conn, "announce_hour")
+    configured_minute = db.get_config_value(conn, "announce_minute")
+    effective_hour = int(configured_hour) if configured_hour is not None else announce_hour
+    effective_minute = int(configured_minute) if configured_minute is not None else announce_minute
+
+    if (now.hour, now.minute) < (effective_hour, effective_minute):
         return
 
     message = build_todays_message(conn, today)

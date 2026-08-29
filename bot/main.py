@@ -25,7 +25,7 @@ def build_bot(config: Config) -> commands.Bot:
         from bot.scheduler import start_loop
 
         await bot.add_cog(BirthdaysCog(bot, config.db_path))
-        await bot.add_cog(AdminCog(bot, config.db_path))
+        await bot.add_cog(AdminCog(bot, config.db_path, config.timezone))
         await bot.tree.sync()
         start_loop(bot, config)
         logger.info("setup_hook: cogs registered, commands synced, scheduler started")

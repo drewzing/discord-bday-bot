@@ -49,6 +49,7 @@ volume path). The two instances never share data.
 | `/listbirthdays` | anyone | List all birthdays, soonest first (ephemeral) |
 | `/setchannel channel` | Manage Server | Set the announcement channel |
 | `/setmessage template` | Manage Server | Set the message template (must include `{name}`) |
+| `/setannouncetime hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
 | `/testbirthday [silent]` | Manage Server | Preview today's announcement on demand |
 | `/importbirthdays entries` | Manage Server | Bulk-import `<@user> MM/DD` lines |
 

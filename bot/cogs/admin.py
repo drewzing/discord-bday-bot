@@ -13,9 +13,10 @@ logger = logging.getLogger("discord_bday_bot")
 
 
 class AdminCog(commands.Cog):
-    def __init__(self, bot, db_path: str):
+    def __init__(self, bot, db_path: str, timezone: str = "UTC"):
         self.bot = bot
         self.db_path = db_path
+        self.timezone = timezone
 
     def _get_conn(self):
         return db.get_connection(self.db_path)
@@ -65,6 +66,41 @@ class AdminCog(commands.Cog):
 
         await interaction.response.send_message(
             f"Message template updated to: {template}", ephemeral=True
+        )
+
+    @app_commands.command(
+        name="setannouncetime",
+        description="Set the local time the daily birthday check runs",
+    )
+    @app_commands.describe(
+        hour="Hour (0-23) in the bot's configured timezone",
+        minute="Minute (0-59), defaults to 0",
+    )
+    @app_commands.default_permissions(manage_guild=True)
+    async def setannouncetime(
+        self,
+        interaction: discord.Interaction,
+        hour: app_commands.Range[int, 0, 23],
+        minute: app_commands.Range[int, 0, 59] = 0,
+    ):
+        if not self._require_manage_guild(interaction):
+            await interaction.response.send_message(
+                "You need the Manage Server permission to set the announcement time.",
+                ephemeral=True,
+            )
+            return
+
+        conn = self._get_conn()
+        db.set_config_value(conn, "announce_hour", str(hour))
+        db.set_config_value(conn, "announce_minute", str(minute))
+        logger.info(
+            "setannouncetime: %s set the announcement time to %02d:%02d %s",
+            interaction.user.id, hour, minute, self.timezone,
+        )
+
+        await interaction.response.send_message(
+            f"Announcement time set to {hour:02d}:{minute:02d} in {self.timezone}.",
+            ephemeral=True,
         )
 
     @app_commands.command(
