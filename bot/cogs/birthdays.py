@@ -1,5 +1,4 @@
 import logging
-import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -11,18 +10,10 @@ from bot import db, dates
 
 logger = logging.getLogger("discord_bday_bot")
 
-_IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
-
-
-def parse_import_line(line: str) -> tuple[int, int, int] | None:
-    match = _IMPORT_LINE_RE.match(line.strip())
-    if not match:
-        return None
-    user_id, month, day = match.groups()
-    return int(user_id), int(month), int(day)
-
 
 class BirthdaysCog(commands.Cog):
+    birthday_group = app_commands.Group(name="birthday", description="Birthday tracking commands")
+
     def __init__(self, bot, db_path: str):
         self.bot = bot
         self.db_path = db_path
@@ -30,8 +21,8 @@ class BirthdaysCog(commands.Cog):
     def _get_conn(self):
         return db.get_connection(self.db_path)
 
-    @app_commands.command(
-        name="setbirthday",
+    @birthday_group.command(
+        name="set",
         description="Set your birthday (admins can set another member's with the user option)",
     )
     @app_commands.describe(
@@ -39,7 +30,7 @@ class BirthdaysCog(commands.Cog):
         day="Birth day (1-31)",
         user="Member to set (requires Manage Server permission)",
     )
-    async def setbirthday(
+    async def birthday_set(
         self,
         interaction: discord.Interaction,
         month: int,
@@ -65,19 +56,19 @@ class BirthdaysCog(commands.Cog):
 
         conn = self._get_conn()
         db.upsert_birthday(conn, target.id, month, day)
-        logger.info("setbirthday: %s set %s's birthday to %s/%s", interaction.user.id, target.id, month, day)
+        logger.info("birthday set: %s set %s's birthday to %s/%s", interaction.user.id, target.id, month, day)
 
         await interaction.response.send_message(
             f"Birthday for {target.mention} set to {month}/{day}.",
             ephemeral=True,
         )
 
-    @app_commands.command(
-        name="removebirthday",
+    @birthday_group.command(
+        name="remove",
         description="Remove your birthday (admins can remove another member's with the user option)",
     )
     @app_commands.describe(user="Member to remove (requires Manage Server permission)")
-    async def removebirthday(
+    async def birthday_remove(
         self,
         interaction: discord.Interaction,
         user: discord.Member | None = None,
@@ -96,7 +87,7 @@ class BirthdaysCog(commands.Cog):
         deleted = db.delete_birthday(conn, target.id)
 
         if deleted:
-            logger.info("removebirthday: %s removed %s's birthday", interaction.user.id, target.id)
+            logger.info("birthday remove: %s removed %s's birthday", interaction.user.id, target.id)
             await interaction.response.send_message(
                 f"Removed the birthday for {target.mention}.", ephemeral=True
             )
@@ -112,14 +103,14 @@ class BirthdaysCog(commands.Cog):
         if deleted:
             logger.info("on_member_remove: cleaned up birthday for departed member %s", member.id)
 
-    @app_commands.command(name="mybirthday", description="View your currently stored birthday")
-    async def mybirthday(self, interaction: discord.Interaction):
+    @birthday_group.command(name="me", description="View your currently stored birthday")
+    async def birthday_me(self, interaction: discord.Interaction):
         conn = self._get_conn()
         birthday = db.get_birthday(conn, interaction.user.id)
 
         if birthday is None:
             await interaction.response.send_message(
-                "You have no birthday on file. Set one with /setbirthday.", ephemeral=True
+                "You have no birthday on file. Set one with /birthday set.", ephemeral=True
             )
             return
 
@@ -128,8 +119,8 @@ class BirthdaysCog(commands.Cog):
             f"Your birthday is set to {month}/{day}.", ephemeral=True
         )
 
-    @app_commands.command(name="listbirthdays", description="List all stored birthdays, soonest first")
-    async def listbirthdays(self, interaction: discord.Interaction):
+    @birthday_group.command(name="list", description="List all stored birthdays, soonest first")
+    async def birthday_list(self, interaction: discord.Interaction):
         conn = self._get_conn()
         birthdays = db.list_birthdays(conn)
 
@@ -142,47 +133,3 @@ class BirthdaysCog(commands.Cog):
         lines = [f"<@{user_id}> — {month}/{day}" for user_id, month, day in ordered]
 
         await interaction.response.send_message("\n".join(lines), ephemeral=True)
-
-    @app_commands.command(
-        name="importbirthdays",
-        description="Bulk-add/update birthdays, one '<@user> MM/DD' entry per line",
-    )
-    @app_commands.describe(entries="One entry per line: <@user> MM/DD")
-    @app_commands.default_permissions(manage_guild=True)
-    async def importbirthdays(self, interaction: discord.Interaction, entries: str):
-        if not interaction.user.guild_permissions.manage_guild:
-            await interaction.response.send_message(
-                "You need the Manage Server permission to import birthdays.",
-                ephemeral=True,
-            )
-            return
-
-        conn = self._get_conn()
-        succeeded = 0
-        skipped: list[str] = []
-
-        for raw_line in entries.splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            parsed = parse_import_line(line)
-            if parsed is None:
-                skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
-                continue
-            user_id, month, day = parsed
-            if not dates.is_valid_month_day(month, day):
-                skipped.append(f"`{line}` — invalid date")
-                continue
-            db.upsert_birthday(conn, user_id, month, day)
-            succeeded += 1
-
-        logger.info(
-            "importbirthdays: %s imported %s entries (%s skipped)",
-            interaction.user.id, succeeded, len(skipped),
-        )
-
-        summary = f"Import complete: {succeeded} succeeded, {len(skipped)} skipped."
-        if skipped:
-            summary += "\n" + "\n".join(skipped)
-
-        await interaction.response.send_message(summary, ephemeral=True)

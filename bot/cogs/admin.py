@@ -1,4 +1,5 @@
 import logging
+import re
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -6,13 +7,34 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot import announce, db
+from bot import announce, dates, db
 from bot.scheduler import build_todays_message
 
 logger = logging.getLogger("discord_bday_bot")
 
+_IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
+
+
+def parse_import_line(line: str) -> tuple[int, int, int] | None:
+    match = _IMPORT_LINE_RE.match(line.strip())
+    if not match:
+        return None
+    user_id, month, day = match.groups()
+    return int(user_id), int(month), int(day)
+
 
 class AdminCog(commands.Cog):
+    admin_group = app_commands.Group(
+        name="birthday-admin",
+        description="Admin-only birthday bot configuration",
+        default_permissions=discord.Permissions(manage_guild=True),
+    )
+    config_group = app_commands.Group(
+        name="config",
+        description="Configure the announcement channel, message, and time",
+        parent=admin_group,
+    )
+
     def __init__(self, bot, db_path: str, timezone: str = "UTC"):
         self.bot = bot
         self.db_path = db_path
@@ -24,10 +46,9 @@ class AdminCog(commands.Cog):
     def _require_manage_guild(self, interaction: discord.Interaction) -> bool:
         return interaction.user.guild_permissions.manage_guild
 
-    @app_commands.command(name="setchannel", description="Set the birthday announcement channel")
+    @config_group.command(name="channel", description="Set the birthday announcement channel")
     @app_commands.describe(channel="Channel to post birthday announcements in")
-    @app_commands.default_permissions(manage_guild=True)
-    async def setchannel(self, interaction: discord.Interaction, channel: discord.TextChannel):
+    async def config_channel(self, interaction: discord.Interaction, channel: discord.TextChannel):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
                 "You need the Manage Server permission to set the announcement channel.",
@@ -37,16 +58,15 @@ class AdminCog(commands.Cog):
 
         conn = self._get_conn()
         db.set_config_value(conn, "announcement_channel_id", str(channel.id))
-        logger.info("setchannel: %s set announcement channel to %s", interaction.user.id, channel.id)
+        logger.info("config channel: %s set announcement channel to %s", interaction.user.id, channel.id)
 
         await interaction.response.send_message(
             f"Announcement channel set to {channel.mention}.", ephemeral=True
         )
 
-    @app_commands.command(name="setmessage", description="Set the birthday announcement message template")
+    @config_group.command(name="message", description="Set the birthday announcement message template")
     @app_commands.describe(template="Message template; must include {name}")
-    @app_commands.default_permissions(manage_guild=True)
-    async def setmessage(self, interaction: discord.Interaction, template: str):
+    async def config_message(self, interaction: discord.Interaction, template: str):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
                 "You need the Manage Server permission to set the message template.",
@@ -62,22 +82,18 @@ class AdminCog(commands.Cog):
 
         conn = self._get_conn()
         db.set_config_value(conn, "message_template", template)
-        logger.info("setmessage: %s updated the message template", interaction.user.id)
+        logger.info("config message: %s updated the message template", interaction.user.id)
 
         await interaction.response.send_message(
             f"Message template updated to: {template}", ephemeral=True
         )
 
-    @app_commands.command(
-        name="setannouncetime",
-        description="Set the local time the daily birthday check runs",
-    )
+    @config_group.command(name="time", description="Set the local time the daily birthday check runs")
     @app_commands.describe(
         hour="Hour (0-23) in the bot's configured timezone",
         minute="Minute (0-59), defaults to 0",
     )
-    @app_commands.default_permissions(manage_guild=True)
-    async def setannouncetime(
+    async def config_time(
         self,
         interaction: discord.Interaction,
         hour: app_commands.Range[int, 0, 23],
@@ -94,7 +110,7 @@ class AdminCog(commands.Cog):
         db.set_config_value(conn, "announce_hour", str(hour))
         db.set_config_value(conn, "announce_minute", str(minute))
         logger.info(
-            "setannouncetime: %s set the announcement time to %02d:%02d %s",
+            "config time: %s set the announcement time to %02d:%02d %s",
             interaction.user.id, hour, minute, self.timezone,
         )
 
@@ -103,16 +119,58 @@ class AdminCog(commands.Cog):
             ephemeral=True,
         )
 
-    @app_commands.command(
-        name="testbirthday",
+    @admin_group.command(
+        name="import",
+        description="Bulk-add/update birthdays, one '<@user> MM/DD' entry per line",
+    )
+    @app_commands.describe(entries="One entry per line: <@user> MM/DD")
+    async def admin_import(self, interaction: discord.Interaction, entries: str):
+        if not self._require_manage_guild(interaction):
+            await interaction.response.send_message(
+                "You need the Manage Server permission to import birthdays.",
+                ephemeral=True,
+            )
+            return
+
+        conn = self._get_conn()
+        succeeded = 0
+        skipped: list[str] = []
+
+        for raw_line in entries.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parsed = parse_import_line(line)
+            if parsed is None:
+                skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
+                continue
+            user_id, month, day = parsed
+            if not dates.is_valid_month_day(month, day):
+                skipped.append(f"`{line}` — invalid date")
+                continue
+            db.upsert_birthday(conn, user_id, month, day)
+            succeeded += 1
+
+        logger.info(
+            "admin import: %s imported %s entries (%s skipped)",
+            interaction.user.id, succeeded, len(skipped),
+        )
+
+        summary = f"Import complete: {succeeded} succeeded, {len(skipped)} skipped."
+        if skipped:
+            summary += "\n" + "\n".join(skipped)
+
+        await interaction.response.send_message(summary, ephemeral=True)
+
+    @admin_group.command(
+        name="test",
         description="Trigger today's birthday announcement logic on demand",
     )
     @app_commands.describe(silent="If true, posts without the @everyone ping (default: false)")
-    @app_commands.default_permissions(manage_guild=True)
-    async def testbirthday(self, interaction: discord.Interaction, silent: bool = False):
+    async def admin_test(self, interaction: discord.Interaction, silent: bool = False):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
-                "You need the Manage Server permission to run /testbirthday.",
+                "You need the Manage Server permission to run /birthday-admin test.",
                 ephemeral=True,
             )
             return

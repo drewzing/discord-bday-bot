@@ -26,14 +26,26 @@ def build_bot(config: Config) -> commands.Bot:
 
         await bot.add_cog(BirthdaysCog(bot, config.db_path))
         await bot.add_cog(AdminCog(bot, config.db_path, config.timezone))
-        await bot.tree.sync()
+
+        if config.guild_id is not None:
+            guild = discord.Object(id=config.guild_id)
+            bot.tree.copy_global_to(guild=guild)
+            await bot.tree.sync(guild=guild)
+            logger.info("setup_hook: commands synced to guild %s (instant propagation)", config.guild_id)
+        else:
+            await bot.tree.sync()
+            logger.info("setup_hook: commands synced globally (may take up to an hour to propagate)")
+
         start_loop(bot, config)
-        logger.info("setup_hook: cogs registered, commands synced, scheduler started")
+        logger.info("setup_hook: cogs registered, scheduler started")
 
     return bot
 
 
 def run() -> None:
+    from dotenv import load_dotenv
+
+    load_dotenv()
     config = load_config()
     bot = build_bot(config)
     bot.run(config.discord_token)

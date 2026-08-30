@@ -23,11 +23,11 @@ The SQLite database is persisted at `./data/discord-bday-bot.db` on the host.
 Once the bot is online and its slash commands have synced (may take a few minutes
 the first time), an admin needs to:
 
-1. `/setchannel` — point the bot at the channel where announcements should post.
-2. `/setmessage` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
-3. `/importbirthdays` — paste in the existing friend group's birthdays, one
+1. `/birthday-admin config channel` — point the bot at the channel where announcements should post.
+2. `/birthday-admin config message` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
+3. `/birthday-admin import` — paste in the existing friend group's birthdays, one
    `<@user> MM/DD` per line, to backfill everyone at once.
-4. `/testbirthday silent:true` — post a preview in the configured channel
+4. `/birthday-admin test silent:true` — post a preview in the configured channel
    without pinging `@everyone`, to confirm formatting looks right.
 
 ## Running a second server
@@ -41,17 +41,20 @@ volume path). The two instances never share data.
 
 ## Commands
 
+Everything lives under two top-level commands — `/birthday` for everyone, `/birthday-admin`
+(hidden from non-admins in Discord's UI) for server configuration:
+
 | Command | Who | Description |
 |---|---|---|
-| `/setbirthday month day [user]` | anyone (self); Manage Server (for `user`) | Set your birthday, or another member's |
-| `/removebirthday [user]` | anyone (self); Manage Server (for `user`) | Remove your birthday, or another member's |
-| `/mybirthday` | anyone | View your stored birthday (ephemeral) |
-| `/listbirthdays` | anyone | List all birthdays, soonest first (ephemeral) |
-| `/setchannel channel` | Manage Server | Set the announcement channel |
-| `/setmessage template` | Manage Server | Set the message template (must include `{name}`) |
-| `/setannouncetime hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
-| `/testbirthday [silent]` | Manage Server | Preview today's announcement on demand |
-| `/importbirthdays entries` | Manage Server | Bulk-import `<@user> MM/DD` lines |
+| `/birthday set month day [user]` | anyone (self); Manage Server (for `user`) | Set your birthday, or another member's |
+| `/birthday remove [user]` | anyone (self); Manage Server (for `user`) | Remove your birthday, or another member's |
+| `/birthday me` | anyone | View your stored birthday (ephemeral) |
+| `/birthday list` | anyone | List all birthdays, soonest first (ephemeral) |
+| `/birthday-admin config channel channel` | Manage Server | Set the announcement channel |
+| `/birthday-admin config message template` | Manage Server | Set the message template (must include `{name}`) |
+| `/birthday-admin config time hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
+| `/birthday-admin import entries` | Manage Server | Bulk-import `<@user> MM/DD` lines |
+| `/birthday-admin test [silent]` | Manage Server | Preview today's announcement on demand |
 
 ## Development
 
