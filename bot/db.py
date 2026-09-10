@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from datetime import date
 
@@ -16,6 +17,9 @@ CREATE TABLE IF NOT EXISTS config (
 
 
 def get_connection(db_path: str) -> sqlite3.Connection:
+    parent_dir = os.path.dirname(db_path)
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
     conn = sqlite3.connect(db_path)
     init_db(conn)
     return conn

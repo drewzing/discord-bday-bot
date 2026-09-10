@@ -70,3 +70,12 @@ def test_last_checked_date_roundtrip(conn):
 def test_init_db_is_idempotent(conn):
     db.init_db(conn)
     db.init_db(conn)
+
+
+def test_get_connection_creates_missing_parent_directory(tmp_path):
+    db_path = tmp_path / "nested" / "does" / "not" / "exist" / "discord-bday-bot.db"
+
+    conn = db.get_connection(str(db_path))
+    conn.close()
+
+    assert db_path.exists()
