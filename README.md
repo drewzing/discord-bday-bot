@@ -1,8 +1,21 @@
 # discord-bday-bot
 
+[![Tests](https://github.com/drewzing/discord-bday-bot/actions/workflows/tests.yml/badge.svg)](https://github.com/drewzing/discord-bday-bot/actions/workflows/tests.yml)
+
 A self-hosted Discord bot that tracks members' birthdays (month/day only) and
 posts an announcement in a configured channel each day a birthday occurs.
 Each announcement pings `@everyone`, and there is no setting to turn that off.
+
+> @everyone 🎉 Happy Birthday @Alice and @Bob! 🎉
+
+- Members set their own birthday. Admins can import a whole group at once.
+- A failed post is retried, and birthdays missed while the bot was offline go
+  into one belated message.
+- People who leave the server are removed automatically.
+- Runs as one Docker container with a SQLite file. No open ports are needed.
+
+Built with Python 3.12 and [discord.py](https://github.com/Rapptz/discord.py).
+[docs/design.md](docs/design.md) explains how it works and why.
 
 ## Setup
 
@@ -48,9 +61,9 @@ After fixing the cause, run `docker compose up -d`.
 Once the bot is online and its slash commands have synced (may take a few minutes
 the first time), an admin needs to:
 
-1. `/birthday-admin config channel` — point the bot at the channel where announcements should post.
-2. `/birthday-admin config message` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
-3. `/birthday-admin import` — paste in the existing friend group's birthdays to
+1. `/birthday-admin config channel`: point the bot at the channel where announcements should post.
+2. `/birthday-admin config message`: optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
+3. `/birthday-admin import`: paste in the existing friend group's birthdays to
    backfill everyone at once, one `<@123456789012345678> 08/25` per line. The
    number is the person's Discord user ID: turn on Developer Mode
    (User Settings > Advanced), then right-click them and choose Copy User ID.
@@ -76,7 +89,7 @@ posted later.
 
 ## Commands
 
-Everything lives under two top-level commands — `/birthday` for everyone, `/birthday-admin`
+Everything lives under two top-level commands: `/birthday` for everyone, and `/birthday-admin`
 (hidden from non-admins in Discord's UI) for server configuration.
 Commands work only in the server, not in DMs.
 
@@ -111,3 +124,7 @@ token. The two share no data.
 pip install -r requirements.txt
 pytest -v
 ```
+
+## License
+
+[MIT](LICENSE)
