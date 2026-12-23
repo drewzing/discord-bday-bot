@@ -30,6 +30,14 @@ the first time), an admin needs to:
 4. `/birthday-admin test silent:true` — post a preview in the configured channel
    without pinging `@everyone`, to confirm formatting looks right.
 
+## If an announcement does not appear
+
+Check the logs with `docker compose logs`. When a post fails, the bot logs
+"Birthday check failed" with the reason and keeps retrying, about every 15
+minutes. Once the cause is fixed (usually a missing channel permission) the
+announcement goes out without a restart. If the day has already ended, the
+birthday appears in a belated message instead.
+
 ## Running a second server
 
 Each deployment is a single, self-contained instance: one bot token, one `.env`,

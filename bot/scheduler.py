@@ -1,10 +1,26 @@
 import sqlite3
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, timezone
 from typing import Protocol
 
 from discord.ext import tasks
 
 from bot import announce, dates, db
+
+FAST_RETRIES = 5
+SLOW_RETRY = timedelta(minutes=15)
+
+
+@dataclass
+class DeliveryState:
+    failures: int = 0
+    next_attempt: datetime | None = None  # UTC
+    unsaved_marker: date | None = None  # posted, but last_checked_date not written yet
+
+
+def _save_marker(conn: sqlite3.Connection, state: DeliveryState, day: date) -> None:
+    db.set_last_checked_date(conn, day)
+    state.unsaved_marker = None
 
 
 def build_todays_message(conn: sqlite3.Connection, today: date) -> str | None:
@@ -39,21 +55,34 @@ def build_catchup_message(conn: sqlite3.Connection, today: date) -> str | None:
 
 
 class Poster(Protocol):
-    async def send(self, channel_id: int, content: str) -> None: ...
+    async def send(self, channel_id: int, content: str, nonce: str | None = None) -> None: ...
 
 
 class DiscordPoster:
     def __init__(self, bot):
         self.bot = bot
 
-    async def send(self, channel_id: int, content: str) -> None:
+    async def send(self, channel_id: int, content: str, nonce: str | None = None) -> None:
         channel = self.bot.get_channel(channel_id)
         if channel is not None:
-            await channel.send(content)
+            await channel.send(content, nonce=nonce)
 
 
-async def perform_startup_catchup(conn: sqlite3.Connection, poster: Poster, today: date, logger) -> None:
+async def perform_catchup(
+    conn: sqlite3.Connection,
+    poster: Poster,
+    today: date,
+    logger,
+    state: DeliveryState,
+) -> None:
+    yesterday = today - timedelta(days=1)
     last_checked = db.get_last_checked_date(conn)
+
+    if last_checked is None:
+        # Fresh install: without a starting point, a failed first post leaves no gap.
+        _save_marker(conn, state, yesterday)
+        return
+
     gap_days = dates.missed_days(last_checked, today)
 
     if not gap_days:
@@ -66,9 +95,10 @@ async def perform_startup_catchup(conn: sqlite3.Connection, poster: Poster, toda
         if channel_id_raw is None:
             logger.warning("Catch-up: %d missed birthday(s) but no announcement channel configured", 1)
         else:
-            await poster.send(int(channel_id_raw), message)
+            await poster.send(int(channel_id_raw), message, nonce=f"catchup-{today}")
+            state.unsaved_marker = yesterday
 
-    db.set_last_checked_date(conn, today - timedelta(days=1))
+    _save_marker(conn, state, yesterday)
 
 
 async def perform_daily_check(
@@ -78,6 +108,7 @@ async def perform_daily_check(
     announce_hour: int,
     announce_minute: int,
     logger,
+    state: DeliveryState,
 ) -> None:
     today = now.date()
     last_checked = db.get_last_checked_date(conn)
@@ -100,36 +131,77 @@ async def perform_daily_check(
         if channel_id_raw is None:
             logger.warning("Today's birthday check matched but no announcement channel is configured")
         else:
-            await poster.send(int(channel_id_raw), f"@everyone {message}")
+            await poster.send(int(channel_id_raw), f"@everyone {message}", nonce=f"daily-{today}")
+            state.unsaved_marker = today
 
-    db.set_last_checked_date(conn, today)
+    _save_marker(conn, state, today)
 
 
-def start_loop(bot, config) -> None:
+async def run_tick(
+    db_path: str,
+    poster: Poster,
+    now: datetime,
+    announce_hour: int,
+    announce_minute: int,
+    logger,
+    state: DeliveryState,
+) -> None:
+    now_utc = now.astimezone(timezone.utc)
+    if state.next_attempt is not None and now_utc < state.next_attempt:
+        return
+
+    try:
+        conn = db.get_connection(db_path)
+        try:
+            if state.unsaved_marker is not None:
+                _save_marker(conn, state, state.unsaved_marker)
+            await perform_catchup(conn, poster, now.date(), logger, state)
+            await perform_daily_check(
+                conn, poster, now, announce_hour, announce_minute, logger, state
+            )
+        finally:
+            conn.close()
+    except Exception:
+        state.failures += 1
+        slow = state.failures >= FAST_RETRIES
+        # None for fast retries: a one-minute deadline could be missed by a few
+        # milliseconds and cost a whole extra tick.
+        state.next_attempt = now_utc + SLOW_RETRY if slow else None
+        logger.exception(
+            "Birthday check failed (attempt %d); retrying in %d minute(s)",
+            state.failures,
+            15 if slow else 1,
+        )
+        return
+
+    state.failures = 0
+    state.next_attempt = None
+
+
+def start_loop(bot, config) -> tasks.Loop:
     import logging
     from zoneinfo import ZoneInfo
 
     tz = ZoneInfo(config.timezone)
     poster = DiscordPoster(bot)
     logger = logging.getLogger("discord_bday_bot")
+    state = DeliveryState()
 
     @tasks.loop(minutes=1)
     async def _tick():
-        now = datetime.now(tz)
-        conn = db.get_connection(config.db_path)
-        try:
-            await perform_daily_check(conn, poster, now, config.announce_hour, config.announce_minute, logger)
-        finally:
-            conn.close()
+        await run_tick(
+            config.db_path,
+            poster,
+            datetime.now(tz),
+            config.announce_hour,
+            config.announce_minute,
+            logger,
+            state,
+        )
 
     @_tick.before_loop
     async def _startup():
         await bot.wait_until_ready()
-        today = datetime.now(tz).date()
-        conn = db.get_connection(config.db_path)
-        try:
-            await perform_startup_catchup(conn, poster, today, logger)
-        finally:
-            conn.close()
 
     _tick.start()
+    return _tick

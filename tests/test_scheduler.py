@@ -1,15 +1,23 @@
-from datetime import date, datetime
+import asyncio
+import sqlite3
+from datetime import date, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
+import discord
 import pytest
 
 from bot import db
+from bot.config import Config
 from bot.scheduler import (
+    DeliveryState,
     build_catchup_message,
     build_todays_message,
+    perform_catchup,
     perform_daily_check,
-    perform_startup_catchup,
+    run_tick,
+    start_loop,
 )
 
 
@@ -52,19 +60,23 @@ class RecordingPoster:
         self.sent: list[tuple[int, str]] = []
         self.send = AsyncMock(side_effect=self._record)
 
-    async def _record(self, channel_id, content):
+    async def _record(self, channel_id, content, nonce=None):
         self.sent.append((channel_id, content))
 
 
 class ListLogger:
     def __init__(self):
         self.warnings = []
+        self.errors = []
 
     def warning(self, msg, *args):
         self.warnings.append(msg % args if args else msg)
 
     def info(self, msg, *args):
         pass
+
+    def exception(self, msg, *args):
+        self.errors.append(msg % args if args else msg)
 
 
 def test_build_catchup_message_none_when_no_gap(conn):
@@ -94,13 +106,13 @@ def test_build_catchup_message_covers_missed_birthdays(conn):
 
 
 @pytest.mark.asyncio
-async def test_perform_startup_catchup_posts_and_advances_last_checked(conn):
+async def test_perform_catchup_posts_and_advances_last_checked(conn):
     db.set_config_value(conn, "announcement_channel_id", "555")
     db.set_last_checked_date(conn, date(2026, 8, 20))
     db.upsert_birthday(conn, 222, 8, 22)
     poster = RecordingPoster()
 
-    await perform_startup_catchup(conn, poster, date(2026, 8, 25), ListLogger())
+    await perform_catchup(conn, poster, date(2026, 8, 25), ListLogger(), DeliveryState())
 
     assert len(poster.sent) == 1
     channel_id, content = poster.sent[0]
@@ -110,24 +122,24 @@ async def test_perform_startup_catchup_posts_and_advances_last_checked(conn):
 
 
 @pytest.mark.asyncio
-async def test_perform_startup_catchup_noop_when_nothing_missed(conn):
+async def test_perform_catchup_noop_when_nothing_missed(conn):
     db.set_last_checked_date(conn, date(2026, 8, 24))
     poster = RecordingPoster()
 
-    await perform_startup_catchup(conn, poster, date(2026, 8, 25), ListLogger())
+    await perform_catchup(conn, poster, date(2026, 8, 25), ListLogger(), DeliveryState())
 
     assert poster.sent == []
     assert db.get_last_checked_date(conn) == date(2026, 8, 24)
 
 
 @pytest.mark.asyncio
-async def test_perform_startup_catchup_logs_warning_when_no_channel(conn):
+async def test_perform_catchup_logs_warning_when_no_channel(conn):
     db.set_last_checked_date(conn, date(2026, 8, 20))
     db.upsert_birthday(conn, 222, 8, 22)
     poster = RecordingPoster()
     logger = ListLogger()
 
-    await perform_startup_catchup(conn, poster, date(2026, 8, 25), logger)
+    await perform_catchup(conn, poster, date(2026, 8, 25), logger, DeliveryState())
 
     assert poster.sent == []
     assert len(logger.warnings) == 1
@@ -139,7 +151,7 @@ async def test_perform_daily_check_skips_before_scheduled_time(conn):
     poster = RecordingPoster()
     now = datetime(2026, 8, 25, 8, 59, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
 
     assert poster.sent == []
     assert db.get_last_checked_date(conn) is None
@@ -152,7 +164,7 @@ async def test_perform_daily_check_posts_at_scheduled_time(conn):
     poster = RecordingPoster()
     now = datetime(2026, 8, 25, 9, 0, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
 
     assert len(poster.sent) == 1
     channel_id, content = poster.sent[0]
@@ -169,7 +181,7 @@ async def test_perform_daily_check_is_idempotent_for_same_day(conn):
     poster = RecordingPoster()
     now = datetime(2026, 8, 25, 9, 30, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
 
     assert poster.sent == []
 
@@ -181,7 +193,7 @@ async def test_perform_daily_check_no_channel_skips_but_advances_date(conn):
     logger = ListLogger()
     now = datetime(2026, 8, 25, 9, 0, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=logger)
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=logger, state=DeliveryState())
 
     assert poster.sent == []
     assert len(logger.warnings) == 1
@@ -193,7 +205,7 @@ async def test_perform_daily_check_no_birthdays_still_advances_date(conn):
     poster = RecordingPoster()
     now = datetime(2026, 8, 25, 9, 0, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
 
     assert poster.sent == []
     assert db.get_last_checked_date(conn) == date(2026, 8, 25)
@@ -208,7 +220,7 @@ async def test_perform_daily_check_uses_db_configured_time_over_default(conn):
     poster = RecordingPoster()
     now = datetime(2026, 8, 25, 14, 30, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
 
     assert len(poster.sent) == 1
 
@@ -222,7 +234,210 @@ async def test_perform_daily_check_db_configured_time_not_yet_reached_skips(conn
     poster = RecordingPoster()
     now = datetime(2026, 8, 25, 9, 0, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
 
     assert poster.sent == []
     assert db.get_last_checked_date(conn) is None
+
+
+UTC = ZoneInfo("UTC")
+NINE_AM = datetime(2026, 8, 25, 9, 0, tzinfo=UTC)
+
+
+def http_error(cls, status):
+    return cls(SimpleNamespace(status=status, reason="test"), "test")
+
+
+class FlakyPoster:
+    """Raises the queued errors in order, then succeeds. Records every attempt."""
+
+    def __init__(self, *errors):
+        self.errors = list(errors)
+        self.attempts: list[str] = []  # nonce of every call
+        self.sent: list[str] = []  # content of successful calls
+
+    async def send(self, channel_id, content, nonce=None):
+        self.attempts.append(nonce)
+        if self.errors:
+            raise self.errors.pop(0)
+        self.sent.append(content)
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    """Channel set, 111 has a birthday on Aug 25, and Aug 24 was checked."""
+    path = str(tmp_path / "bot.db")
+    conn = db.get_connection(path)
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, 8, 25)
+    db.set_last_checked_date(conn, date(2026, 8, 24))
+    conn.close()
+    return path
+
+
+def last_checked(path):
+    conn = db.get_connection(path)
+    try:
+        return db.get_last_checked_date(conn)
+    finally:
+        conn.close()
+
+
+async def tick(path, poster, now, state, logger=None):
+    await run_tick(path, poster, now, 9, 0, logger or ListLogger(), state)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        http_error(discord.Forbidden, 403),
+        http_error(discord.DiscordServerError, 503),
+        OSError("network down"),
+    ],
+)
+async def test_run_tick_retries_failed_daily_post_once(db_path, error):
+    poster, state, logger = FlakyPoster(error), DeliveryState(), ListLogger()
+
+    await tick(db_path, poster, NINE_AM, state, logger)
+    assert poster.sent == []
+    assert len(logger.errors) == 1
+    assert last_checked(db_path) == date(2026, 8, 24)
+
+    await tick(db_path, poster, NINE_AM + timedelta(minutes=1), state)
+    await tick(db_path, poster, NINE_AM + timedelta(minutes=2), state)
+
+    assert poster.sent == ["@everyone 🎉 Happy Birthday <@111>! 🎉"]
+    assert poster.attempts == ["daily-2026-08-25"] * 2
+    assert last_checked(db_path) == date(2026, 8, 25)
+    assert state.failures == 0
+
+
+async def test_run_tick_does_not_repost_when_marker_write_fails(db_path, monkeypatch):
+    conn = db.get_connection(db_path)
+    db.upsert_birthday(conn, 222, 8, 22)
+    db.set_last_checked_date(conn, date(2026, 8, 20))
+    conn.close()
+    poster, state = FlakyPoster(), DeliveryState()
+
+    with monkeypatch.context() as patched:
+
+        def broken(*_args):
+            raise sqlite3.OperationalError("disk full")
+
+        patched.setattr(db, "set_last_checked_date", broken)
+        await tick(db_path, poster, NINE_AM, state)
+        await tick(db_path, poster, NINE_AM + timedelta(minutes=1), state)
+    await tick(db_path, poster, NINE_AM + timedelta(minutes=2), state)
+
+    assert poster.attempts == ["catchup-2026-08-25", "daily-2026-08-25"]
+    assert last_checked(db_path) == date(2026, 8, 25)
+    assert state.unsaved_marker is None
+
+
+async def test_run_tick_unsaved_post_is_not_repeated_after_midnight(db_path, monkeypatch):
+    poster, state = FlakyPoster(), DeliveryState()
+
+    with monkeypatch.context() as patched:
+
+        def broken(*_args):
+            raise sqlite3.OperationalError("disk full")
+
+        patched.setattr(db, "set_last_checked_date", broken)
+        await tick(db_path, poster, NINE_AM, state)
+        await tick(db_path, poster, datetime(2026, 8, 26, 0, 0, tzinfo=UTC), state)
+    await tick(db_path, poster, datetime(2026, 8, 26, 0, 1, tzinfo=UTC), state)
+
+    assert poster.attempts == ["daily-2026-08-25"]
+    assert last_checked(db_path) == date(2026, 8, 25)
+
+
+async def test_run_tick_failed_first_post_on_a_fresh_install_becomes_catchup(db_path):
+    conn = db.get_connection(db_path)
+    conn.execute("DELETE FROM config WHERE key = 'last_checked_date'")
+    conn.commit()
+    conn.close()
+    poster, state = FlakyPoster(http_error(discord.Forbidden, 403)), DeliveryState()
+
+    await tick(db_path, poster, NINE_AM, state)
+    await tick(db_path, poster, datetime(2026, 8, 26, 0, 0, tzinfo=UTC), state)
+
+    assert len(poster.sent) == 1
+    assert "<@111> (Aug 25)" in poster.sent[0]
+
+
+async def test_run_tick_failed_catchup_is_retried_before_todays_post(db_path):
+    conn = db.get_connection(db_path)
+    db.upsert_birthday(conn, 222, 8, 22)
+    db.set_last_checked_date(conn, date(2026, 8, 20))
+    conn.close()
+    poster, state = FlakyPoster(http_error(discord.Forbidden, 403)), DeliveryState()
+
+    await tick(db_path, poster, NINE_AM, state)
+    assert poster.sent == []
+    assert last_checked(db_path) == date(2026, 8, 20)
+
+    await tick(db_path, poster, NINE_AM + timedelta(minutes=1), state)
+
+    assert [("<@222> (Aug 22)" in m, "<@111>" in m) for m in poster.sent] == [
+        (True, False),
+        (False, True),
+    ]
+    assert poster.attempts == ["catchup-2026-08-25"] * 2 + ["daily-2026-08-25"]
+    assert last_checked(db_path) == date(2026, 8, 25)
+
+
+async def test_run_tick_slows_down_after_five_failures(db_path):
+    poster = FlakyPoster(*[http_error(discord.Forbidden, 403) for _ in range(100)])
+    state, logger = DeliveryState(), ListLogger()
+
+    for minute in range(60):
+        await tick(db_path, poster, NINE_AM + timedelta(minutes=minute), state, logger)
+
+    # 09:00 to 09:04, then 09:19, 09:34 and 09:49
+    assert len(poster.attempts) == 8
+    assert len(logger.errors) == 8
+    assert last_checked(db_path) == date(2026, 8, 24)
+
+
+async def test_run_tick_post_that_failed_all_day_becomes_catchup(db_path):
+    poster = FlakyPoster(http_error(discord.Forbidden, 403))
+    state = DeliveryState()
+
+    await tick(db_path, poster, NINE_AM, state)
+    await tick(db_path, poster, datetime(2026, 8, 26, 0, 0, tzinfo=UTC), state)
+
+    assert len(poster.sent) == 1
+    assert "<@111> (Aug 25)" in poster.sent[0]
+    assert last_checked(db_path) == date(2026, 8, 25)
+
+
+@pytest.mark.parametrize("days_ago", [0, 1], ids=["daily", "catchup"])
+async def test_start_loop_survives_a_failed_post(tmp_path, days_ago):
+    path = str(tmp_path / "bot.db")
+    today = datetime.now(UTC).date()
+    birthday = today - timedelta(days=days_ago)
+    conn = db.get_connection(path)
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, birthday.month, birthday.day)
+    db.set_last_checked_date(conn, birthday - timedelta(days=1))
+    conn.close()
+    delivered = asyncio.Event()
+    outcomes = [http_error(discord.Forbidden, 403)]
+
+    async def send(content, nonce=None):
+        if outcomes:
+            raise outcomes.pop()
+        delivered.set()
+
+    bot = SimpleNamespace(
+        wait_until_ready=AsyncMock(),
+        get_channel=lambda _id: SimpleNamespace(send=send),
+    )
+
+    loop = start_loop(bot, Config("token", "UTC", path, 0, 0))
+    loop.change_interval(seconds=0.01)
+    try:
+        await asyncio.wait_for(delivered.wait(), timeout=5)
+        assert loop.is_running()
+    finally:
+        loop.cancel()
