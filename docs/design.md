@@ -41,15 +41,16 @@ but not the zone.
 
 ## People who leave
 
-A birthday is deleted when its owner leaves. The bot also checks at startup and
-once a day, to catch people who left while it was offline.
+Discord tells the bot when someone leaves, and their birthday is deleted. The bot
+also looks everyone up at startup and once a day, to catch people who left while
+it was offline.
 
-Deleting cannot be undone, so the bot keeps the data whenever it is unsure:
+Deleting cannot be undone, so nothing is ever deleted while the bot is in more
+than one server. The startup and daily lookup is stricter still:
 
 - Only Discord's "unknown member" and "unknown user" answers count as proof that
   someone left. Any other error keeps the birthday.
-- Nothing is deleted if the bot is in more than one server, or if the
-  announcement channel cannot be found.
+- Nothing is deleted if no announcement channel is set or it cannot be found.
 - If two or more people are stored and none can be confirmed as a member,
   nothing is deleted, because the bot may be looking at the wrong server.
 

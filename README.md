@@ -4,7 +4,8 @@
 
 A self-hosted Discord bot that tracks members' birthdays (month/day only) and
 posts an announcement in a configured channel each day a birthday occurs.
-Each announcement pings `@everyone`, and there is no setting to turn that off.
+The announcement on the day pings `@everyone`, and there is no setting to turn
+that off.
 
 > @everyone 🎉 Happy Birthday @Alice and @Bob! 🎉
 
@@ -108,8 +109,10 @@ Commands work only in the server, not in DMs.
 Admin commands need the **Manage Server** permission. Allowing a role to use
 them in Discord's Integrations settings does not replace it.
 
-Leaving the server deletes your birthday, even if the bot was offline at the
-time. Someone who rejoins has to set it again.
+Leaving the server normally deletes your birthday, even if the bot was offline at
+the time. When the bot cannot be sure someone left,
+[it keeps the birthday](docs/design.md#people-who-leave). Someone who rejoins has
+to set it again.
 
 ## Running a second server
 
