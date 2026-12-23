@@ -6,7 +6,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot import announce, dates, db
+from bot import announce, dates, db, members
 from bot.replies import send_lines
 from bot.scheduler import (
     ChannelNotFoundError,
@@ -187,21 +187,35 @@ class AdminCog(commands.Cog):
             )
             return
 
-        succeeded = 0
+        # Looking people up can take longer than Discord waits for a first reply.
+        await interaction.response.defer(ephemeral=True)
+
+        accepted: list[tuple[int, int, int]] = []
         skipped: list[str] = []
 
+        for line in split_import_entries(entries):
+            parsed = parse_import_line(line)
+            if parsed is None:
+                skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
+                continue
+            user_id, month, day = parsed
+            if not dates.is_valid_month_day(month, day):
+                skipped.append(f"`{line}` — invalid date")
+                continue
+            try:
+                if not await members.is_member(interaction.guild, user_id):
+                    skipped.append(f"`{line}`: not a member of this server")
+                    continue
+            except discord.HTTPException as error:
+                logger.warning("admin import: could not look up %s: %s", user_id, error)
+                skipped.append(f"`{line}`: could not check membership, try again")
+                continue
+            accepted.append(parsed)
+
         with self._get_conn() as conn:
-            for line in split_import_entries(entries):
-                parsed = parse_import_line(line)
-                if parsed is None:
-                    skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
-                    continue
-                user_id, month, day = parsed
-                if not dates.is_valid_month_day(month, day):
-                    skipped.append(f"`{line}` — invalid date")
-                    continue
+            for user_id, month, day in accepted:
                 db.upsert_birthday(conn, user_id, month, day)
-                succeeded += 1
+        succeeded = len(accepted)
 
         logger.info(
             "admin import: %s imported %s entries (%s skipped)",

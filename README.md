@@ -61,7 +61,7 @@ Everything lives under two top-level commands — `/birthday` for everyone, `/bi
 | Command | Who | Description |
 |---|---|---|
 | `/birthday set month day [user]` | anyone (self); Manage Server (for `user`) | Set your birthday, or another member's |
-| `/birthday remove [user]` | anyone (self); Manage Server (for `user`) | Remove your birthday, or another member's |
+| `/birthday remove [user]` | anyone (self); Manage Server (for `user`) | Remove your birthday, or someone else's, even if they have left |
 | `/birthday me` | anyone | View your stored birthday (ephemeral) |
 | `/birthday list` | anyone | List all birthdays, soonest first (ephemeral) |
 | `/birthday-admin config channel channel` | Manage Server | Set the announcement channel |
@@ -69,6 +69,9 @@ Everything lives under two top-level commands — `/birthday` for everyone, `/bi
 | `/birthday-admin config time hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
 | `/birthday-admin import entries` | Manage Server | Bulk-import `<@user> MM/DD` lines |
 | `/birthday-admin test [ping_everyone]` | Manage Server | Check the settings; on a birthday, post the announcement in the channel |
+
+Leaving the server deletes your birthday, even if the bot was offline at the
+time. Someone who rejoins has to set it again.
 
 ## Development
 

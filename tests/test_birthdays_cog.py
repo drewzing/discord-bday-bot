@@ -1,8 +1,10 @@
+import inspect
 from contextlib import nullcontext
 from datetime import date
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import discord
 import pytest
 
 from bot import dates, db
@@ -257,3 +259,22 @@ async def test_birthday_list_splits_long_replies(cog, conn):
     messages += [call.args[0] for call in interaction.followup.send.await_args_list]
     assert all(len(message) <= 2000 for message in messages)
     assert all(f"<@{user_id}>" in "\n".join(messages) for user_id in user_ids)
+
+
+async def test_birthday_remove_accepts_someone_who_has_left(cog, conn):
+    # Discord hands over a plain User, without guild data, for a non-member.
+    db.upsert_birthday(conn, 222, 12, 3)
+    interaction = FakeInteraction(FakeUser(111, manage_guild=True))
+    departed = SimpleNamespace(id=222, mention="<@222>")
+
+    await cog.birthday_remove.callback(cog, interaction, user=departed)
+
+    assert db.get_birthday(conn, 222) is None
+
+
+def test_birthday_remove_takes_any_user_but_set_takes_members():
+    remove = BirthdaysCog.birthday_remove.get_parameter("user")
+
+    assert "left" in remove.description
+    assert inspect.signature(BirthdaysCog.birthday_remove.callback).parameters["user"].annotation == discord.User | None
+    assert inspect.signature(BirthdaysCog.birthday_set.callback).parameters["user"].annotation == discord.Member | None

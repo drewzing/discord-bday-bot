@@ -5,7 +5,7 @@ from typing import Protocol
 
 from discord.ext import tasks
 
-from bot import announce, dates, db
+from bot import announce, dates, db, members
 
 FAST_RETRIES = 5
 SLOW_RETRY = timedelta(minutes=15)
@@ -207,13 +207,20 @@ def start_loop(bot, config) -> tasks.Loop:
     poster = DiscordPoster(bot)
     logger = logging.getLogger("discord_bday_bot")
     state = DeliveryState()
+    cleaned_up_on: date | None = None
 
     @tasks.loop(minutes=1)
     async def _tick():
+        nonlocal cleaned_up_on
+        now = datetime.now(tz)
+        # Before the check, so someone who left during downtime is not announced.
+        if cleaned_up_on != now.date():
+            await members.remove_departed(bot, config.db_path, logger)
+            cleaned_up_on = now.date()
         await run_tick(
             config.db_path,
             poster,
-            datetime.now(tz),
+            now,
             config.announce_hour,
             config.announce_minute,
             logger,

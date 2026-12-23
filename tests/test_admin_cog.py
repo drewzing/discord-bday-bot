@@ -56,9 +56,24 @@ class FakeResponse:
         return self.done
 
 
+class FakeGuild:
+    """Everyone is a cached member except the IDs in `lookups`, which raise its error."""
+
+    def __init__(self, lookups=None):
+        self.lookups = lookups or {}
+        self.fetch_member = AsyncMock(side_effect=self._fetch)
+
+    def get_member(self, user_id):
+        return None if user_id in self.lookups else object()
+
+    async def _fetch(self, user_id):
+        raise self.lookups[user_id]
+
+
 class FakeInteraction:
-    def __init__(self, user: FakeUser):
+    def __init__(self, user: FakeUser, guild: FakeGuild | None = None):
         self.user = user
+        self.guild = guild or FakeGuild()
         self.response = FakeResponse()
         self.followup = SimpleNamespace(send=AsyncMock())
 
@@ -219,8 +234,7 @@ async def test_admin_import_upserts_valid_lines_and_reports_summary(cog, conn):
 
     assert db.get_birthday(conn, 222222222222222222) == (8, 25)
     assert db.get_birthday(conn, 333333333333333333) == (12, 3)
-    args, kwargs = interaction.response.send_message.call_args
-    assert "2" in args[0]
+    assert reply_text(interaction) == "Import complete: 2 succeeded, 0 skipped."
 
 
 @pytest.mark.asyncio
@@ -233,8 +247,7 @@ async def test_admin_import_reports_skipped_lines(cog, conn):
 
     assert db.get_birthday(conn, 222222222222222222) == (8, 25)
     assert db.list_birthdays(conn) == [(222222222222222222, 8, 25)]
-    args, kwargs = interaction.response.send_message.call_args
-    message = args[0]
+    message = reply_text(interaction)
     assert "1 succeeded" in message or "succeeded: 1" in message or "1 " in message
     assert "skipped" in message.lower()
 
@@ -275,8 +288,7 @@ async def test_admin_import_splits_long_skip_summary(cog):
 
     await cog.admin_import.callback(cog, interaction, entries=entries)
 
-    messages = [interaction.response.send_message.call_args.args[0]]
-    messages += [call.args[0] for call in interaction.followup.send.await_args_list]
+    messages = replies(interaction)
     assert all(len(message) <= 2000 for message in messages)
     assert messages[0].startswith("Import complete: 0 succeeded, 100 skipped.")
     assert "`bad line 99`" in messages[-1]
@@ -290,7 +302,7 @@ async def test_admin_import_accepts_any_separator_between_entries(cog, conn, sep
     await cog.admin_import.callback(cog, interaction, entries=entries)
 
     assert sorted(db.list_birthdays(conn)) == [(222, 8, 25), (333, 12, 3)]
-    reply = interaction.response.send_message.call_args.args[0]
+    reply = reply_text(interaction)
     assert reply.startswith("Import complete: 2 succeeded, 1 skipped.")
     assert "<@444> 02/30" in reply and "invalid date" in reply
 
@@ -482,3 +494,49 @@ def test_config_message_template_is_length_limited():
     parameter = AdminCog.config_message.get_parameter("template")
 
     assert (parameter.min_value, parameter.max_value) == (1, 1500)
+
+
+def api_error(cls, status, code):
+    return cls(SimpleNamespace(status=status, reason="test"), {"code": code, "message": "test"})
+
+
+async def test_admin_import_skips_people_it_cannot_confirm_as_members(cog, conn):
+    guild = FakeGuild({
+        222: api_error(discord.NotFound, 404, 10007),
+        333: api_error(discord.DiscordServerError, 503, 0),
+    })
+    interaction = FakeInteraction(FakeUser(111), guild)
+
+    await cog.admin_import.callback(
+        cog, interaction, entries="<@222> 08/25\n<@333> 12/03\n<@444> 1/2"
+    )
+
+    assert db.list_birthdays(conn) == [(444, 1, 2)]
+    reply = reply_text(interaction)
+    assert reply.startswith("Import complete: 1 succeeded, 2 skipped.\n")
+    assert "`<@222> 08/25`: not a member of this server" in reply
+    assert "`<@333> 12/03`: could not check membership, try again" in reply
+
+
+async def test_admin_import_defers_before_looking_anyone_up(cog):
+    interaction = FakeInteraction(FakeUser(111))
+    deferred_at_lookup = []
+    interaction.guild.get_member = lambda _id: deferred_at_lookup.append(
+        interaction.response.done
+    ) or object()
+
+    await cog.admin_import.callback(cog, interaction, entries="<@222> 08/25")
+
+    interaction.response.defer.assert_awaited_once_with(ephemeral=True)
+    assert deferred_at_lookup == [True]
+
+
+async def test_admin_import_rejects_bad_lines_without_looking_anyone_up(cog):
+    interaction = FakeInteraction(FakeUser(111))
+    looked_up = []
+    interaction.guild.get_member = looked_up.append
+
+    await cog.admin_import.callback(cog, interaction, entries="nonsense\n<@222> 02/30")
+
+    assert looked_up == []
+    interaction.guild.fetch_member.assert_not_awaited()

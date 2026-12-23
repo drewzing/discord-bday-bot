@@ -498,3 +498,82 @@ def test_effective_time_prefers_stored_settings_over_defaults(conn):
     db.set_config_value(conn, "announce_minute", "0")
 
     assert effective_time(conn, 9, 30) == (14, 0)
+
+
+async def test_start_loop_removes_departed_people_before_announcing_them(tmp_path):
+    path = str(tmp_path / "bot.db")
+    today = datetime.now(UTC).date()
+    yesterday = today - timedelta(days=1)
+    conn = db.get_connection(path)
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, yesterday.month, yesterday.day)  # left while offline
+    db.upsert_birthday(conn, 222, today.month, today.day)
+    db.set_last_checked_date(conn, today - timedelta(days=2))
+    conn.close()
+    delivered = asyncio.Event()
+    sent = []
+
+    async def send(content, nonce=None):
+        sent.append(content)
+        delivered.set()
+
+    async def fetch_member(_user_id):
+        raise discord.NotFound(
+            SimpleNamespace(status=404, reason="test"), {"code": 10007, "message": "test"}
+        )
+
+    guild = SimpleNamespace(
+        get_member=lambda user_id: object() if user_id == 222 else None,
+        fetch_member=fetch_member,
+    )
+    bot = SimpleNamespace(
+        wait_until_ready=AsyncMock(),
+        get_channel=lambda _id: SimpleNamespace(send=send, guild=guild),
+    )
+
+    loop = start_loop(bot, Config("token", "UTC", path, 0, 0))
+    try:
+        await asyncio.wait_for(delivered.wait(), timeout=5)
+    finally:
+        loop.cancel()
+
+    assert sent == ["@everyone 🎉 Happy Birthday <@222>! 🎉"]
+
+
+async def test_start_loop_cleans_up_once_per_local_day_before_the_check(monkeypatch):
+    class Clock(datetime):
+        current = datetime(2026, 8, 25, 23, 58, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    events = []
+    ticks = asyncio.Queue()
+
+    async def cleanup(*_args):
+        events.append(("cleanup", Clock.current.day))
+
+    async def check(*_args):
+        events.append(("check", Clock.current.day))
+        ticks.put_nowait(None)
+        if sum(name == "check" for name, _day in events) == 2:
+            Clock.current = datetime(2026, 8, 26, 0, 0, tzinfo=UTC)
+
+    monkeypatch.setattr("bot.scheduler.datetime", Clock)
+    monkeypatch.setattr("bot.members.remove_departed", cleanup)
+    monkeypatch.setattr("bot.scheduler.run_tick", check)
+    bot = SimpleNamespace(wait_until_ready=AsyncMock())
+
+    loop = start_loop(bot, Config("token", "UTC", ":memory:", 9, 0))
+    loop.change_interval(seconds=0.01)
+    try:
+        for _ in range(4):
+            await asyncio.wait_for(ticks.get(), timeout=5)
+    finally:
+        loop.cancel()
+
+    assert events[:6] == [
+        ("cleanup", 25), ("check", 25), ("check", 25),
+        ("cleanup", 26), ("check", 26), ("check", 26),
+    ]

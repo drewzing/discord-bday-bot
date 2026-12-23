@@ -70,11 +70,13 @@ class BirthdaysCog(commands.Cog):
         name="remove",
         description="Remove your birthday (admins can remove another member's with the user option)",
     )
-    @app_commands.describe(user="Member to remove (requires Manage Server permission)")
+    @app_commands.describe(
+        user="Who to remove, even if they have left (requires Manage Server permission)"
+    )
     async def birthday_remove(
         self,
         interaction: discord.Interaction,
-        user: discord.Member | None = None,
+        user: discord.User | None = None,
     ):
         target = user or interaction.user
 
