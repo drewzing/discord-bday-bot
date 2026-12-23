@@ -145,6 +145,17 @@ class AdminCog(commands.Cog):
             )
             return
 
+        # The longest announcement for one person: Discord IDs have at most 20 digits.
+        length = len("@everyone " + announce.render_announcement(template, [10**19]))
+        if length > announce.MESSAGE_LIMIT:
+            await interaction.response.send_message(
+                "That template is too long to post: with @everyone and a name filled in it "
+                f"would be {length} characters, and the limit is {announce.MESSAGE_LIMIT}. "
+                "Shorten it or use {name} fewer times.",
+                ephemeral=True,
+            )
+            return
+
         with self._get_conn() as conn:
             db.set_config_value(conn, "message_template", template)
         logger.info("config message: %s updated the message template", interaction.user.id)

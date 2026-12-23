@@ -659,3 +659,29 @@ async def test_admin_import_reports_every_failed_lookup(cog, conn, error):
 
     assert db.list_birthdays(conn) == [(444, 1, 2)]
     assert "`<@222> 08/25`: could not check membership, try again" in reply_text(interaction)
+
+
+# "@everyone " (10) and one "<@20 digits>" (23), plus the filler around {name}.
+@pytest.mark.parametrize("filler, stored", [(1867, True), (1868, False)], ids=["fits", "too-long"])
+async def test_config_message_rejects_a_template_too_long_to_post(cog, conn, filler, stored):
+    template = "{name}" + "x" * filler
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.config_message.callback(cog, interaction, template=template)
+
+    assert (db.get_config_value(conn, "message_template") == template) is stored
+    if not stored:
+        interaction.response.send_message.assert_awaited_once_with(
+            "That template is too long to post: with @everyone and a name filled in it "
+            "would be 1901 characters, and the limit is 1900. Shorten it or use {name} "
+            "fewer times.",
+            ephemeral=True,
+        )
+
+
+async def test_config_message_counts_every_name_in_the_template(cog, conn):
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.config_message.callback(cog, interaction, template="{name}" * 100)
+
+    assert db.get_config_value(conn, "message_template") is None
