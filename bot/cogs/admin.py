@@ -7,6 +7,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot import announce, dates, db
+from bot.replies import send_lines
 from bot.scheduler import build_todays_message
 
 logger = logging.getLogger("discord_bday_bot")
@@ -158,10 +159,7 @@ class AdminCog(commands.Cog):
         )
 
         summary = f"Import complete: {succeeded} succeeded, {len(skipped)} skipped."
-        if skipped:
-            summary += "\n" + "\n".join(skipped)
-
-        await interaction.response.send_message(summary, ephemeral=True)
+        await send_lines(interaction, [summary, *skipped])
 
     @admin_group.command(
         name="test",

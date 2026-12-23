@@ -6,6 +6,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot import db, dates
+from bot.replies import send_lines
 
 logger = logging.getLogger("discord_bday_bot")
 
@@ -134,4 +135,4 @@ class BirthdaysCog(commands.Cog):
         ordered = dates.sort_by_upcoming(birthdays, today)
         lines = [f"<@{user_id}> — {month}/{day}" for user_id, month, day in ordered]
 
-        await interaction.response.send_message("\n".join(lines), ephemeral=True)
+        await send_lines(interaction, lines)

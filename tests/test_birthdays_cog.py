@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 from datetime import date
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -30,6 +31,7 @@ class FakeInteraction:
     def __init__(self, user: FakeUser):
         self.user = user
         self.response = FakeResponse()
+        self.followup = SimpleNamespace(send=AsyncMock())
 
 
 @pytest.fixture
@@ -238,3 +240,17 @@ async def test_on_member_remove_closes_its_connection(tmp_path, opened):
     await cog.on_member_remove(FakeUser(111))
 
     assert [is_closed(connection) for connection in opened] == [True]
+
+
+async def test_birthday_list_splits_long_replies(cog, conn):
+    user_ids = [10**18 + i for i in range(150)]
+    for user_id in user_ids:
+        db.upsert_birthday(conn, user_id, 12, 25)
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.birthday_list.callback(cog, interaction)
+
+    messages = [interaction.response.send_message.call_args.args[0]]
+    messages += [call.args[0] for call in interaction.followup.send.await_args_list]
+    assert all(len(message) <= 2000 for message in messages)
+    assert all(f"<@{user_id}>" in "\n".join(messages) for user_id in user_ids)

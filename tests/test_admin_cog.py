@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 from datetime import date, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
@@ -38,6 +39,7 @@ class FakeInteraction:
     def __init__(self, user: FakeUser):
         self.user = user
         self.response = FakeResponse()
+        self.followup = SimpleNamespace(send=AsyncMock())
 
 
 @pytest.fixture
@@ -293,3 +295,16 @@ async def test_commands_close_their_connection(tmp_path, opened, command, kwargs
     await getattr(cog, command).callback(cog, FakeInteraction(FakeUser(111)), **kwargs)
 
     assert [is_closed(connection) for connection in opened] == [True]
+
+
+async def test_admin_import_splits_long_skip_summary(cog):
+    interaction = FakeInteraction(FakeUser(111))
+    entries = "\n".join(f"bad line {i}" for i in range(100))
+
+    await cog.admin_import.callback(cog, interaction, entries=entries)
+
+    messages = [interaction.response.send_message.call_args.args[0]]
+    messages += [call.args[0] for call in interaction.followup.send.await_args_list]
+    assert all(len(message) <= 2000 for message in messages)
+    assert messages[0].startswith("Import complete: 0 succeeded, 100 skipped.")
+    assert "`bad line 99`" in messages[-1]
