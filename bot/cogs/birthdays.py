@@ -57,14 +57,20 @@ class BirthdaysCog(commands.Cog):
             )
             return
 
+        today = dates.today_in(self.timezone)
         with self._get_conn() as conn:
             db.upsert_birthday(conn, target.id, month, day)
+            last_checked = db.get_last_checked_date(conn)
         logger.info("birthday set: %s set %s's birthday to %s/%s", interaction.user.id, target.id, month, day)
 
-        await interaction.response.send_message(
-            f"Birthday for {target.mention} set to {month}/{day}.",
-            ephemeral=True,
+        reply = (
+            f"Birthday for {target.mention} set to {month}/{day}. "
+            "Members can see it in /birthday list, and it is announced on the day."
         )
+        announced_today = dates.birthdays_matching_date([(target.id, month, day)], today)
+        if announced_today and last_checked is not None and last_checked >= today:
+            reply += " Today's check has already run, so the first announcement will be next year."
+        await interaction.response.send_message(reply, ephemeral=True)
 
     @birthday_group.command(
         name="remove",

@@ -28,9 +28,11 @@ the first time), an admin needs to:
 
 1. `/birthday-admin config channel` — point the bot at the channel where announcements should post.
 2. `/birthday-admin config message` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
-3. `/birthday-admin import` — paste in the existing friend group's birthdays, one
-   `<@user> MM/DD` per line, to backfill everyone at once. Entries may also be
-   separated by spaces, in case your Discord client removes line breaks.
+3. `/birthday-admin import` — paste in the existing friend group's birthdays to
+   backfill everyone at once, one `<@123456789012345678> 08/25` per line. The
+   number is the person's Discord user ID: turn on Developer Mode (User Settings
+   > Advanced), then right-click them and choose Copy User ID. Entries may also
+   be separated by spaces, in case your Discord client removes line breaks.
 4. `/birthday-admin test` to check the channel, time and message. If someone has
    a birthday today, it also posts the announcement publicly in the configured
    channel and mentions that person; add `ping_everyone:true` to ping `@everyone`
@@ -67,7 +69,7 @@ Everything lives under two top-level commands — `/birthday` for everyone, `/bi
 | `/birthday-admin config channel channel` | Manage Server | Set the announcement channel |
 | `/birthday-admin config message template` | Manage Server | Set the message template (must include `{name}`) |
 | `/birthday-admin config time hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
-| `/birthday-admin import entries` | Manage Server | Bulk-import `<@user> MM/DD` lines |
+| `/birthday-admin import entries` | Manage Server | Bulk-import lines like `<@123456789012345678> 08/25` |
 | `/birthday-admin test [ping_everyone]` | Manage Server | Check the settings; on a birthday, post the announcement in the channel |
 
 Leaving the server deletes your birthday, even if the bot was offline at the

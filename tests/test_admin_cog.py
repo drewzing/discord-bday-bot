@@ -540,3 +540,51 @@ async def test_admin_import_rejects_bad_lines_without_looking_anyone_up(cog):
 
     assert looked_up == []
     interaction.guild.fetch_member.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "last_checked, note",
+    [
+        (None, ""),
+        (date(2026, 8, 24), ""),
+        (date(2026, 8, 25), " Today's check has already run, so this takes effect tomorrow."),
+        (date(2026, 8, 26), " Today's check has already run, so this takes effect tomorrow."),
+    ],
+)
+async def test_config_time_says_when_it_takes_effect(tz_cog, conn, monkeypatch, last_checked, note):
+    monkeypatch.setattr(dates, "today_in", {"America/New_York": date(2026, 8, 25)}.get)
+    if last_checked:
+        db.set_last_checked_date(conn, last_checked)
+    interaction = FakeInteraction(FakeUser(111))
+
+    await tz_cog.config_time.callback(tz_cog, interaction, hour=9, minute=5)
+
+    interaction.response.send_message.assert_awaited_once_with(
+        "Announcement time set to 09:05 in America/New_York." + note, ephemeral=True
+    )
+
+
+ID_HINT = (
+    "The number is the person's Discord user ID: turn on Developer Mode "
+    "(User Settings > Advanced), then right-click them and choose Copy User ID."
+)
+
+
+async def test_admin_import_explains_the_id_once_when_lines_cannot_be_parsed(cog):
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.admin_import.callback(cog, interaction, entries="@sam 08/25\n@kim 12/03")
+
+    lines = reply_text(interaction).splitlines()
+    assert lines[1] == "`@sam 08/25` — could not parse (expected `<@123456789012345678> 08/25`)"
+    assert lines[-1] == ID_HINT
+    assert lines.count(ID_HINT) == 1
+
+
+@pytest.mark.parametrize("entries", ["<@222> 08/25", "<@222> 02/30"], ids=["ok", "bad-date"])
+async def test_admin_import_omits_the_id_hint_when_every_line_parsed(cog, entries):
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.admin_import.callback(cog, interaction, entries=entries)
+
+    assert ID_HINT not in reply_text(interaction)

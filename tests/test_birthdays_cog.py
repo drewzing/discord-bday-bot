@@ -278,3 +278,37 @@ def test_birthday_remove_takes_any_user_but_set_takes_members():
     assert "left" in remove.description
     assert inspect.signature(BirthdaysCog.birthday_remove.callback).parameters["user"].annotation == discord.User | None
     assert inspect.signature(BirthdaysCog.birthday_set.callback).parameters["user"].annotation == discord.Member | None
+
+
+VISIBILITY = " Members can see it in /birthday list, and it is announced on the day."
+ALREADY_RAN = " Today's check has already run, so the first announcement will be next year."
+
+
+@pytest.mark.parametrize(
+    "today, birthday, last_checked, already_ran",
+    [
+        (date(2026, 8, 25), (8, 25), None, False),
+        (date(2026, 8, 25), (8, 25), date(2026, 8, 24), False),
+        (date(2026, 8, 25), (8, 25), date(2026, 8, 25), True),
+        (date(2026, 8, 25), (8, 25), date(2026, 8, 26), True),
+        (date(2026, 8, 25), (8, 26), date(2026, 8, 25), False),
+        (date(2027, 2, 28), (2, 29), date(2027, 2, 28), True),  # ordinary year
+        (date(2028, 2, 28), (2, 29), date(2028, 2, 28), False),  # leap year
+    ],
+)
+async def test_birthday_set_says_who_sees_it_and_when_it_is_too_late_for_today(
+    cog, conn, monkeypatch, today, birthday, last_checked, already_ran
+):
+    cog.timezone = "America/New_York"
+    monkeypatch.setattr(dates, "today_in", {"America/New_York": today}.get)
+    if last_checked:
+        db.set_last_checked_date(conn, last_checked)
+    interaction = FakeInteraction(FakeUser(111))
+    month, day = birthday
+
+    await cog.birthday_set.callback(cog, interaction, month=month, day=day)
+
+    expected = f"Birthday for <@111> set to {month}/{day}." + VISIBILITY
+    if already_ran:
+        expected += ALREADY_RAN
+    interaction.response.send_message.assert_awaited_once_with(expected, ephemeral=True)

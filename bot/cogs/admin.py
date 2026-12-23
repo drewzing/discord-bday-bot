@@ -19,6 +19,11 @@ logger = logging.getLogger("discord_bday_bot")
 
 _IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
 _BEFORE_MENTION_RE = re.compile(r"(?=<@!?\d+>)")
+_IMPORT_EXAMPLE = "<@123456789012345678> 08/25"
+_USER_ID_HINT = (
+    "The number is the person's Discord user ID: turn on Developer Mode "
+    "(User Settings > Advanced), then right-click them and choose Copy User ID."
+)
 
 
 def parse_import_line(line: str) -> tuple[int, int, int] | None:
@@ -164,21 +169,22 @@ class AdminCog(commands.Cog):
         with self._get_conn() as conn:
             db.set_config_value(conn, "announce_hour", str(hour))
             db.set_config_value(conn, "announce_minute", str(minute))
+            last_checked = db.get_last_checked_date(conn)
         logger.info(
             "config time: %s set the announcement time to %02d:%02d %s",
             interaction.user.id, hour, minute, self.timezone,
         )
 
-        await interaction.response.send_message(
-            f"Announcement time set to {hour:02d}:{minute:02d} in {self.timezone}.",
-            ephemeral=True,
-        )
+        reply = f"Announcement time set to {hour:02d}:{minute:02d} in {self.timezone}."
+        if last_checked is not None and last_checked >= dates.today_in(self.timezone):
+            reply += " Today's check has already run, so this takes effect tomorrow."
+        await interaction.response.send_message(reply, ephemeral=True)
 
     @admin_group.command(
         name="import",
-        description="Bulk-add/update birthdays, one '<@user> MM/DD' entry per line",
+        description=f"Bulk-add/update birthdays, one '{_IMPORT_EXAMPLE}' entry per line",
     )
-    @app_commands.describe(entries="One entry per line: <@user> MM/DD")
+    @app_commands.describe(entries=f"One entry per line: {_IMPORT_EXAMPLE}")
     async def admin_import(self, interaction: discord.Interaction, entries: str):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
@@ -192,11 +198,13 @@ class AdminCog(commands.Cog):
 
         accepted: list[tuple[int, int, int]] = []
         skipped: list[str] = []
+        unparsed = False
 
         for line in split_import_entries(entries):
             parsed = parse_import_line(line)
             if parsed is None:
-                skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
+                skipped.append(f"`{line}` — could not parse (expected `{_IMPORT_EXAMPLE}`)")
+                unparsed = True
                 continue
             user_id, month, day = parsed
             if not dates.is_valid_month_day(month, day):
@@ -223,7 +231,8 @@ class AdminCog(commands.Cog):
         )
 
         summary = f"Import complete: {succeeded} succeeded, {len(skipped)} skipped."
-        await send_lines(interaction, [summary, *skipped])
+        hint = [_USER_ID_HINT] if unparsed else []
+        await send_lines(interaction, [summary, *skipped, *hint])
 
     @admin_group.command(
         name="test",

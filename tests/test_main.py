@@ -75,3 +75,30 @@ async def test_setup_hook_gives_the_admin_cog_the_configured_time(monkeypatch):
 
     cog = bot.get_cog("AdminCog")
     assert (cog.announce_hour, cog.announce_minute) == (7, 45)
+
+
+async def test_command_and_option_descriptions_fit_discords_limit(monkeypatch):
+    bot = build_bot(_config())
+    monkeypatch.setattr("bot.scheduler.start_loop", Mock())
+    monkeypatch.setattr(bot.tree, "sync", AsyncMock())
+
+    await bot.setup_hook()
+
+    descriptions = []
+    for command in bot.tree.walk_commands():
+        descriptions.append(command.description)
+        descriptions += [p.description for p in getattr(command, "parameters", [])]
+    assert len(descriptions) > 10
+    assert all(len(text) <= 100 for text in descriptions)
+
+
+async def test_import_descriptions_show_a_numeric_example(monkeypatch):
+    bot = build_bot(_config())
+    monkeypatch.setattr("bot.scheduler.start_loop", Mock())
+    monkeypatch.setattr(bot.tree, "sync", AsyncMock())
+
+    await bot.setup_hook()
+
+    command = bot.get_cog("AdminCog").admin_import
+    for text in (command.description, command.get_parameter("entries").description):
+        assert "<@123456789012345678> 08/25" in text
