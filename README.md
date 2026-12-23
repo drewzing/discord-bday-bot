@@ -8,7 +8,10 @@ posts an announcement in a configured channel each day a birthday occurs.
 1. Create a Discord application and bot at https://discord.com/developers/applications.
    - Enable the **Server Members Intent** (Bot > Privileged Gateway Intents).
    - Invite the bot with the `bot` and `applications.commands` scopes, and the
-     **Send Messages** + **Mention Everyone** permissions in your target server.
+     **View Channel**, **Send Messages** and **Mention Everyone** permissions in
+     your target server.
+   - If the announcement channel is read-only or private, also allow the bot (or
+     its role) in that channel's own permission settings.
 2. Copy `.env.example` to `.env` and fill in `DISCORD_BOT_TOKEN` and `TZ`.
 3. Run:
 

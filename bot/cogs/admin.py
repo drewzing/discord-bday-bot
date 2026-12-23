@@ -34,6 +34,30 @@ def split_import_entries(text: str) -> list[str]:
     ]
 
 
+_POSTING_PERMISSIONS = {
+    "view_channel": "View Channel",
+    "send_messages": "Send Messages",
+    "mention_everyone": "Mention Everyone",
+}
+
+
+def channel_problem(channel) -> str | None:
+    """What stops the bot from announcing properly in `channel`, or None."""
+    permissions = channel.permissions_for(channel.guild.me)
+    missing = [name for flag, name in _POSTING_PERMISSIONS.items() if not getattr(permissions, flag)]
+    if not missing:
+        return None
+    if missing == ["Mention Everyone"]:
+        return (
+            "The bot can post there, but @everyone will not notify anyone until it is "
+            "allowed: Mention Everyone."
+        )
+    return (
+        "The bot cannot post there yet. In the channel's permission settings, "
+        f"allow it: {', '.join(missing)}."
+    )
+
+
 class AdminCog(commands.Cog):
     admin_group = app_commands.guild_only(
         app_commands.Group(
@@ -73,9 +97,11 @@ class AdminCog(commands.Cog):
             db.set_config_value(conn, "announcement_channel_id", str(channel.id))
         logger.info("config channel: %s set announcement channel to %s", interaction.user.id, channel.id)
 
-        await interaction.response.send_message(
-            f"Announcement channel set to {channel.mention}.", ephemeral=True
-        )
+        reply = f"Announcement channel set to {channel.mention}."
+        problem = channel_problem(channel)
+        if problem:
+            reply += f"\n{problem}"
+        await interaction.response.send_message(reply, ephemeral=True)
 
     @config_group.command(name="message", description="Set the birthday announcement message template")
     @app_commands.describe(template="Message template; must include {name}")

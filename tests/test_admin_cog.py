@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
+import discord
 import pytest
 
 from bot import dates, db
@@ -23,11 +24,20 @@ class FakeUser:
         self.guild_permissions = FakeGuildPermissions(manage_guild)
 
 
+ALL_NEEDED = {"view_channel": True, "send_messages": True, "mention_everyone": True}
+
+
 class FakeChannel:
-    def __init__(self, channel_id: int):
+    def __init__(self, channel_id: int, **denied: bool):
         self.id = channel_id
         self.mention = f"<#{channel_id}>"
         self.send = AsyncMock()
+        self.guild = SimpleNamespace(me=object())
+        self.permissions = discord.Permissions(**{**ALL_NEEDED, **denied})
+
+    def permissions_for(self, member):
+        assert member is self.guild.me
+        return self.permissions
 
 
 class FakeResponse:
@@ -330,3 +340,39 @@ def test_split_import_entries_keeps_unparseable_text_visible():
         "<@2>",
         "<@3> 1/2",
     ]
+
+
+CANNOT_POST = "The bot cannot post there yet. In the channel's permission settings, allow it: "
+
+
+@pytest.mark.parametrize(
+    "denied, problem",
+    [
+        ({}, None),
+        ({"view_channel": False}, CANNOT_POST + "View Channel."),
+        ({"send_messages": False}, CANNOT_POST + "Send Messages."),
+        (
+            {"mention_everyone": False},
+            "The bot can post there, but @everyone will not notify anyone until it is "
+            "allowed: Mention Everyone.",
+        ),
+        (
+            {"view_channel": False, "send_messages": False, "mention_everyone": False},
+            CANNOT_POST + "View Channel, Send Messages, Mention Everyone.",
+        ),
+        (
+            {"send_messages": False, "mention_everyone": False},
+            CANNOT_POST + "Send Messages, Mention Everyone.",
+        ),
+    ],
+)
+async def test_config_channel_saves_and_reports_missing_permissions(cog, conn, denied, problem):
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.config_channel.callback(cog, interaction, channel=FakeChannel(555, **denied))
+
+    assert db.get_config_value(conn, "announcement_channel_id") == "555"
+    expected = "Announcement channel set to <#555>."
+    if problem:
+        expected += "\n" + problem
+    interaction.response.send_message.assert_awaited_once_with(expected, ephemeral=True)
