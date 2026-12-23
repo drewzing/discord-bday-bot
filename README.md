@@ -26,7 +26,8 @@ the first time), an admin needs to:
 1. `/birthday-admin config channel` — point the bot at the channel where announcements should post.
 2. `/birthday-admin config message` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
 3. `/birthday-admin import` — paste in the existing friend group's birthdays, one
-   `<@user> MM/DD` per line, to backfill everyone at once.
+   `<@user> MM/DD` per line, to backfill everyone at once. Entries may also be
+   separated by spaces, in case your Discord client removes line breaks.
 4. `/birthday-admin test silent:true` — post a preview in the configured channel
    without pinging `@everyone`, to confirm formatting looks right.
 

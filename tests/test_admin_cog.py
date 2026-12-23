@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from bot import dates, db
-from bot.cogs.admin import AdminCog, parse_import_line
+from bot.cogs.admin import AdminCog, parse_import_line, split_import_entries
 from tests.conftest import is_closed
 
 
@@ -308,3 +308,25 @@ async def test_admin_import_splits_long_skip_summary(cog):
     assert all(len(message) <= 2000 for message in messages)
     assert messages[0].startswith("Import complete: 0 succeeded, 100 skipped.")
     assert "`bad line 99`" in messages[-1]
+
+
+@pytest.mark.parametrize("separator", ["\n", "\r\n", " ", ""])
+async def test_admin_import_accepts_any_separator_between_entries(cog, conn, separator):
+    interaction = FakeInteraction(FakeUser(111))
+    entries = separator.join(["<@222> 08/25", "<@!333> 12/03", "<@444> 02/30"])
+
+    await cog.admin_import.callback(cog, interaction, entries=entries)
+
+    assert sorted(db.list_birthdays(conn)) == [(222, 8, 25), (333, 12, 3)]
+    reply = interaction.response.send_message.call_args.args[0]
+    assert reply.startswith("Import complete: 2 succeeded, 1 skipped.")
+    assert "<@444> 02/30" in reply and "invalid date" in reply
+
+
+def test_split_import_entries_keeps_unparseable_text_visible():
+    assert split_import_entries("hello <@1> 08/25/1990 <@2>\n\n<@3> 1/2") == [
+        "hello",
+        "<@1> 08/25/1990",
+        "<@2>",
+        "<@3> 1/2",
+    ]

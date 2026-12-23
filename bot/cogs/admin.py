@@ -13,6 +13,7 @@ from bot.scheduler import build_todays_message
 logger = logging.getLogger("discord_bday_bot")
 
 _IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
+_BEFORE_MENTION_RE = re.compile(r"(?=<@!?\d+>)")
 
 
 def parse_import_line(line: str) -> tuple[int, int, int] | None:
@@ -21,6 +22,16 @@ def parse_import_line(line: str) -> tuple[int, int, int] | None:
         return None
     user_id, month, day = match.groups()
     return int(user_id), int(month), int(day)
+
+
+def split_import_entries(text: str) -> list[str]:
+    """Split on line breaks and before each mention, so lost line breaks do not matter."""
+    return [
+        piece.strip()
+        for line in text.splitlines()
+        for piece in _BEFORE_MENTION_RE.split(line)
+        if piece.strip()
+    ]
 
 
 class AdminCog(commands.Cog):
@@ -138,10 +149,7 @@ class AdminCog(commands.Cog):
         skipped: list[str] = []
 
         with self._get_conn() as conn:
-            for raw_line in entries.splitlines():
-                line = raw_line.strip()
-                if not line:
-                    continue
+            for line in split_import_entries(entries):
                 parsed = parse_import_line(line)
                 if parsed is None:
                     skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
