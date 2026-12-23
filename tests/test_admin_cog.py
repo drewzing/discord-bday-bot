@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import date, datetime
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
@@ -6,6 +7,7 @@ import pytest
 
 from bot import dates, db
 from bot.cogs.admin import AdminCog, parse_import_line
+from tests.conftest import is_closed
 
 
 class FakeGuildPermissions:
@@ -41,14 +43,14 @@ class FakeInteraction:
 @pytest.fixture
 def cog(conn, monkeypatch):
     instance = AdminCog(bot=None, db_path=":memory:")
-    monkeypatch.setattr(instance, "_get_conn", lambda: conn)
+    monkeypatch.setattr(instance, "_get_conn", lambda: nullcontext(conn))
     return instance
 
 
 @pytest.fixture
 def tz_cog(conn, monkeypatch):
     instance = AdminCog(bot=None, db_path=":memory:", timezone="America/New_York")
-    monkeypatch.setattr(instance, "_get_conn", lambda: conn)
+    monkeypatch.setattr(instance, "_get_conn", lambda: nullcontext(conn))
     return instance
 
 
@@ -273,3 +275,21 @@ async def test_admin_test_uses_configured_timezone(tz_cog, conn, monkeypatch):
     await tz_cog.admin_test.callback(tz_cog, interaction, silent=True)
 
     assert "<@111>" in interaction.response.send_message.call_args.args[0]
+
+
+@pytest.mark.parametrize(
+    "command, kwargs",
+    [
+        ("config_channel", {"channel": FakeChannel(555)}),
+        ("config_message", {"template": "Hi {name}!"}),
+        ("config_time", {"hour": 9}),
+        ("admin_import", {"entries": "<@222> 08/25"}),
+        ("admin_test", {}),
+    ],
+)
+async def test_commands_close_their_connection(tmp_path, opened, command, kwargs):
+    cog = AdminCog(bot=None, db_path=str(tmp_path / "bot.db"))
+
+    await getattr(cog, command).callback(cog, FakeInteraction(FakeUser(111)), **kwargs)
+
+    assert [is_closed(connection) for connection in opened] == [True]

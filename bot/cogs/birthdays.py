@@ -1,3 +1,4 @@
+import contextlib
 import logging
 
 import discord
@@ -18,7 +19,7 @@ class BirthdaysCog(commands.Cog):
         self.timezone = timezone
 
     def _get_conn(self):
-        return db.get_connection(self.db_path)
+        return contextlib.closing(db.get_connection(self.db_path))
 
     @birthday_group.command(
         name="set",
@@ -53,8 +54,8 @@ class BirthdaysCog(commands.Cog):
             )
             return
 
-        conn = self._get_conn()
-        db.upsert_birthday(conn, target.id, month, day)
+        with self._get_conn() as conn:
+            db.upsert_birthday(conn, target.id, month, day)
         logger.info("birthday set: %s set %s's birthday to %s/%s", interaction.user.id, target.id, month, day)
 
         await interaction.response.send_message(
@@ -82,8 +83,8 @@ class BirthdaysCog(commands.Cog):
                 )
                 return
 
-        conn = self._get_conn()
-        deleted = db.delete_birthday(conn, target.id)
+        with self._get_conn() as conn:
+            deleted = db.delete_birthday(conn, target.id)
 
         if deleted:
             logger.info("birthday remove: %s removed %s's birthday", interaction.user.id, target.id)
@@ -97,15 +98,15 @@ class BirthdaysCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
-        conn = self._get_conn()
-        deleted = db.delete_birthday(conn, member.id)
+        with self._get_conn() as conn:
+            deleted = db.delete_birthday(conn, member.id)
         if deleted:
             logger.info("on_member_remove: cleaned up birthday for departed member %s", member.id)
 
     @birthday_group.command(name="me", description="View your currently stored birthday")
     async def birthday_me(self, interaction: discord.Interaction):
-        conn = self._get_conn()
-        birthday = db.get_birthday(conn, interaction.user.id)
+        with self._get_conn() as conn:
+            birthday = db.get_birthday(conn, interaction.user.id)
 
         if birthday is None:
             await interaction.response.send_message(
@@ -120,8 +121,8 @@ class BirthdaysCog(commands.Cog):
 
     @birthday_group.command(name="list", description="List all stored birthdays, soonest first")
     async def birthday_list(self, interaction: discord.Interaction):
-        conn = self._get_conn()
-        birthdays = db.list_birthdays(conn)
+        with self._get_conn() as conn:
+            birthdays = db.list_birthdays(conn)
 
         if not birthdays:
             await interaction.response.send_message("No birthdays are on file yet.", ephemeral=True)

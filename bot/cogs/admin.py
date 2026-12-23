@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import re
 
@@ -39,7 +40,7 @@ class AdminCog(commands.Cog):
         self.timezone = timezone
 
     def _get_conn(self):
-        return db.get_connection(self.db_path)
+        return contextlib.closing(db.get_connection(self.db_path))
 
     def _require_manage_guild(self, interaction: discord.Interaction) -> bool:
         return interaction.user.guild_permissions.manage_guild
@@ -54,8 +55,8 @@ class AdminCog(commands.Cog):
             )
             return
 
-        conn = self._get_conn()
-        db.set_config_value(conn, "announcement_channel_id", str(channel.id))
+        with self._get_conn() as conn:
+            db.set_config_value(conn, "announcement_channel_id", str(channel.id))
         logger.info("config channel: %s set announcement channel to %s", interaction.user.id, channel.id)
 
         await interaction.response.send_message(
@@ -78,8 +79,8 @@ class AdminCog(commands.Cog):
             )
             return
 
-        conn = self._get_conn()
-        db.set_config_value(conn, "message_template", template)
+        with self._get_conn() as conn:
+            db.set_config_value(conn, "message_template", template)
         logger.info("config message: %s updated the message template", interaction.user.id)
 
         await interaction.response.send_message(
@@ -104,9 +105,9 @@ class AdminCog(commands.Cog):
             )
             return
 
-        conn = self._get_conn()
-        db.set_config_value(conn, "announce_hour", str(hour))
-        db.set_config_value(conn, "announce_minute", str(minute))
+        with self._get_conn() as conn:
+            db.set_config_value(conn, "announce_hour", str(hour))
+            db.set_config_value(conn, "announce_minute", str(minute))
         logger.info(
             "config time: %s set the announcement time to %02d:%02d %s",
             interaction.user.id, hour, minute, self.timezone,
@@ -130,24 +131,24 @@ class AdminCog(commands.Cog):
             )
             return
 
-        conn = self._get_conn()
         succeeded = 0
         skipped: list[str] = []
 
-        for raw_line in entries.splitlines():
-            line = raw_line.strip()
-            if not line:
-                continue
-            parsed = parse_import_line(line)
-            if parsed is None:
-                skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
-                continue
-            user_id, month, day = parsed
-            if not dates.is_valid_month_day(month, day):
-                skipped.append(f"`{line}` — invalid date")
-                continue
-            db.upsert_birthday(conn, user_id, month, day)
-            succeeded += 1
+        with self._get_conn() as conn:
+            for raw_line in entries.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                parsed = parse_import_line(line)
+                if parsed is None:
+                    skipped.append(f"`{line}` — could not parse (expected `<@user> MM/DD`)")
+                    continue
+                user_id, month, day = parsed
+                if not dates.is_valid_month_day(month, day):
+                    skipped.append(f"`{line}` — invalid date")
+                    continue
+                db.upsert_birthday(conn, user_id, month, day)
+                succeeded += 1
 
         logger.info(
             "admin import: %s imported %s entries (%s skipped)",
@@ -173,9 +174,9 @@ class AdminCog(commands.Cog):
             )
             return
 
-        conn = self._get_conn()
         today = dates.today_in(self.timezone)
-        message = build_todays_message(conn, today)
+        with self._get_conn() as conn:
+            message = build_todays_message(conn, today)
 
         if message is None:
             await interaction.response.send_message(

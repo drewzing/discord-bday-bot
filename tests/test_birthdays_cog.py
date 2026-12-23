@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import date
 from unittest.mock import AsyncMock
 
@@ -5,6 +6,7 @@ import pytest
 
 from bot import dates, db
 from bot.cogs.birthdays import BirthdaysCog
+from tests.conftest import is_closed
 
 
 class FakeGuildPermissions:
@@ -33,7 +35,7 @@ class FakeInteraction:
 @pytest.fixture
 def cog(conn, monkeypatch):
     instance = BirthdaysCog(bot=None, db_path=":memory:", timezone="UTC")
-    monkeypatch.setattr(instance, "_get_conn", lambda: conn)
+    monkeypatch.setattr(instance, "_get_conn", lambda: nullcontext(conn))
     return instance
 
 
@@ -211,3 +213,28 @@ async def test_birthday_list_sorts_by_configured_timezone(cog, conn, monkeypatch
 
     lines = interaction.response.send_message.call_args.args[0].splitlines()
     assert [line.split()[0] for line in lines] == ["<@111>", "<@222>"]
+
+
+@pytest.mark.parametrize(
+    "command, kwargs",
+    [
+        ("birthday_set", {"month": 8, "day": 25}),
+        ("birthday_remove", {}),
+        ("birthday_me", {}),
+        ("birthday_list", {}),
+    ],
+)
+async def test_commands_close_their_connection(tmp_path, opened, command, kwargs):
+    cog = BirthdaysCog(bot=None, db_path=str(tmp_path / "bot.db"), timezone="UTC")
+
+    await getattr(cog, command).callback(cog, FakeInteraction(FakeUser(111)), **kwargs)
+
+    assert [is_closed(connection) for connection in opened] == [True]
+
+
+async def test_on_member_remove_closes_its_connection(tmp_path, opened):
+    cog = BirthdaysCog(bot=None, db_path=str(tmp_path / "bot.db"), timezone="UTC")
+
+    await cog.on_member_remove(FakeUser(111))
+
+    assert [is_closed(connection) for connection in opened] == [True]
