@@ -79,6 +79,16 @@ class DiscordPoster:
         await channel.send(content, nonce=nonce)
 
 
+def effective_time(conn: sqlite3.Connection, default_hour: int, default_minute: int) -> tuple[int, int]:
+    """The daily check time: the admin's setting, else the deploy-time default."""
+    hour = db.get_config_value(conn, "announce_hour")
+    minute = db.get_config_value(conn, "announce_minute")
+    return (
+        int(hour) if hour is not None else default_hour,
+        int(minute) if minute is not None else default_minute,
+    )
+
+
 async def perform_catchup(
     conn: sqlite3.Connection,
     poster: Poster,
@@ -130,17 +140,14 @@ async def perform_daily_check(
     if last_checked is not None and last_checked >= today:
         return
 
-    configured_hour = db.get_config_value(conn, "announce_hour")
-    configured_minute = db.get_config_value(conn, "announce_minute")
-    effective_hour = int(configured_hour) if configured_hour is not None else announce_hour
-    effective_minute = int(configured_minute) if configured_minute is not None else announce_minute
-
-    if (now.hour, now.minute) < (effective_hour, effective_minute):
+    if (now.hour, now.minute) < effective_time(conn, announce_hour, announce_minute):
         return
 
     message = build_todays_message(conn, today)
 
-    if message is not None:
+    if message is None:
+        logger.info("Checked %s: no birthdays today", today)
+    else:
         channel_id_raw = db.get_config_value(conn, "announcement_channel_id")
         if channel_id_raw is None:
             logger.warning("Today's birthday check matched but no announcement channel is configured")

@@ -41,8 +41,19 @@ class FakeChannel:
 
 
 class FakeResponse:
+    """Like discord's, it can be responded to once: by a message or a deferral."""
+
     def __init__(self):
-        self.send_message = AsyncMock()
+        self.send_message = AsyncMock(side_effect=self._respond)
+        self.defer = AsyncMock(side_effect=self._respond)
+        self.done = False
+
+    def _respond(self, *args, **kwargs):
+        assert not self.done, "interaction already responded to"
+        self.done = True
+
+    def is_done(self):
+        return self.done
 
 
 class FakeInteraction:
@@ -233,60 +244,11 @@ async def test_admin_test_requires_manage_guild(cog, conn):
     non_admin = FakeUser(111, manage_guild=False)
     interaction = FakeInteraction(non_admin)
 
-    await cog.admin_test.callback(cog, interaction, silent=False)
+    await cog.admin_test.callback(cog, interaction, ping_everyone=False)
 
     interaction.response.send_message.assert_awaited_once()
     args, kwargs = interaction.response.send_message.call_args
     assert "permission" in args[0].lower()
-
-
-@pytest.mark.asyncio
-async def test_admin_test_no_match_reports_nothing_to_announce(cog, conn):
-    admin = FakeUser(111, manage_guild=True)
-    interaction = FakeInteraction(admin)
-
-    await cog.admin_test.callback(cog, interaction, silent=False)
-
-    args, kwargs = interaction.response.send_message.call_args
-    assert "no birthdays today" in args[0].lower()
-
-
-@pytest.mark.asyncio
-async def test_admin_test_not_silent_includes_everyone(cog, conn):
-    today = datetime.now(ZoneInfo("UTC")).date()
-    db.upsert_birthday(conn, 111, today.month, today.day)
-    admin = FakeUser(111, manage_guild=True)
-    interaction = FakeInteraction(admin)
-
-    await cog.admin_test.callback(cog, interaction, silent=False)
-
-    args, kwargs = interaction.response.send_message.call_args
-    assert args[0].startswith("@everyone")
-
-
-@pytest.mark.asyncio
-async def test_admin_test_silent_omits_everyone(cog, conn):
-    today = datetime.now(ZoneInfo("UTC")).date()
-    db.upsert_birthday(conn, 111, today.month, today.day)
-    admin = FakeUser(111, manage_guild=True)
-    interaction = FakeInteraction(admin)
-
-    await cog.admin_test.callback(cog, interaction, silent=True)
-
-    args, kwargs = interaction.response.send_message.call_args
-    assert not args[0].startswith("@everyone")
-    assert "<@111>" in args[0]
-
-
-async def test_admin_test_uses_configured_timezone(tz_cog, conn, monkeypatch):
-    # 21:00 on Aug 25 in New York is already Aug 26 in UTC.
-    monkeypatch.setattr(dates, "today_in", {"America/New_York": date(2026, 8, 25)}.get)
-    db.upsert_birthday(conn, 111, 8, 25)
-    interaction = FakeInteraction(FakeUser(999))
-
-    await tz_cog.admin_test.callback(tz_cog, interaction, silent=True)
-
-    assert "<@111>" in interaction.response.send_message.call_args.args[0]
 
 
 @pytest.mark.parametrize(
@@ -376,3 +338,147 @@ async def test_config_channel_saves_and_reports_missing_permissions(cog, conn, d
     if problem:
         expected += "\n" + problem
     interaction.response.send_message.assert_awaited_once_with(expected, ephemeral=True)
+
+
+def replies(interaction) -> list[str]:
+    """Every private message the admin received, in order."""
+    calls = interaction.response.send_message.await_args_list
+    calls = calls + interaction.followup.send.await_args_list
+    for call in calls:
+        assert call.kwargs["ephemeral"] is True
+    return [call.args[0] for call in calls]
+
+
+def reply_text(interaction) -> str:
+    return "\n".join(replies(interaction))
+
+
+@pytest.fixture
+def channel():
+    return FakeChannel(555)
+
+
+@pytest.fixture
+def test_cog(conn, monkeypatch, channel):
+    """Today is Aug 25, and the bot can see channel 555."""
+    bot = SimpleNamespace(get_channel={555: channel}.get)
+    instance = AdminCog(bot, ":memory:", "America/New_York", announce_hour=8, announce_minute=15)
+    monkeypatch.setattr(instance, "_get_conn", lambda: nullcontext(conn))
+    monkeypatch.setattr(dates, "today_in", {"America/New_York": date(2026, 8, 25)}.get)
+    return instance
+
+
+async def run_test_command(cog, **kwargs) -> FakeInteraction:
+    interaction = FakeInteraction(FakeUser(999))
+    await cog.admin_test.callback(cog, interaction, **kwargs)
+    return interaction
+
+
+SETTINGS = "Channel: <#555>\nTime: 08:15 America/New_York\nMessage: 🎉 Happy Birthday {name}! 🎉"
+
+
+@pytest.mark.parametrize(
+    "kwargs, posted",
+    [
+        ({}, "🎉 Happy Birthday <@111>! 🎉"),
+        ({"ping_everyone": True}, "@everyone 🎉 Happy Birthday <@111>! 🎉"),
+    ],
+)
+async def test_admin_test_posts_in_the_configured_channel(test_cog, conn, channel, kwargs, posted):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, 8, 25)
+
+    interaction = await run_test_command(test_cog, **kwargs)
+
+    # No nonce: a shared one would make Discord drop the real announcement.
+    channel.send.assert_awaited_once_with(posted, nonce=None)
+    interaction.response.defer.assert_awaited_once_with(ephemeral=True)
+    assert reply_text(interaction) == "Posted in <#555>.\n" + SETTINGS
+
+
+async def test_admin_test_reports_a_rejected_post(test_cog, conn, channel):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, 8, 25)
+    error = discord.Forbidden(SimpleNamespace(status=403, reason="Forbidden"), "Missing Permissions")
+    channel.send.side_effect = error
+    channel.permissions = discord.Permissions(view_channel=True, mention_everyone=True)
+
+    interaction = await run_test_command(test_cog)
+
+    reply = reply_text(interaction)
+    assert reply.startswith(f"Could not post in <#555>: {error}\n")
+    assert reply.endswith(SETTINGS + "\n" + CANNOT_POST + "Send Messages.")
+
+
+async def test_admin_test_reports_a_channel_it_cannot_find(test_cog, conn):
+    db.set_config_value(conn, "announcement_channel_id", "777")
+    db.upsert_birthday(conn, 111, 8, 25)
+
+    interaction = await run_test_command(test_cog)
+
+    reply = reply_text(interaction)
+    assert reply.startswith("Could not post in <#777>: Announcement channel 777 not found\n")
+    assert reply.endswith("\nThe bot cannot find this channel.")
+
+
+async def test_admin_test_without_a_channel_posts_nothing(test_cog, conn, channel):
+    db.upsert_birthday(conn, 111, 8, 25)
+
+    interaction = await run_test_command(test_cog)
+
+    channel.send.assert_not_awaited()
+    assert reply_text(interaction) == (
+        "No announcement channel is set. Use /birthday-admin config channel first.\n"
+        "Channel: not set\nTime: 08:15 America/New_York\nMessage: 🎉 Happy Birthday {name}! 🎉"
+    )
+
+
+async def test_admin_test_on_a_quiet_day_shows_a_sample(test_cog, conn, channel):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.set_config_value(conn, "message_template", "Yay {name}!")
+    db.set_config_value(conn, "announce_hour", "14")
+    db.set_config_value(conn, "announce_minute", "5")
+
+    interaction = await run_test_command(test_cog)
+
+    channel.send.assert_not_awaited()
+    assert reply_text(interaction) == (
+        "No birthdays today, so nothing was posted.\n"
+        "Sample: @everyone Yay <@999>!\n"
+        "Channel: <#555>\nTime: 14:05 America/New_York\nMessage: Yay {name}!"
+    )
+
+
+@pytest.mark.parametrize("birthday", [True, False], ids=["birthday", "quiet"])
+async def test_admin_test_replies_never_notify_and_never_mark_the_day(test_cog, conn, birthday):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.set_last_checked_date(conn, date(2026, 8, 20))
+    if birthday:
+        db.upsert_birthday(conn, 111, 8, 25)
+
+    interaction = await run_test_command(test_cog, ping_everyone=True)
+
+    calls = interaction.response.send_message.await_args_list
+    calls = calls + interaction.followup.send.await_args_list
+    none = discord.AllowedMentions.none().to_dict()
+    assert calls and all(call.kwargs["allowed_mentions"].to_dict() == none for call in calls)
+    assert db.get_last_checked_date(conn) == date(2026, 8, 20)
+
+
+@pytest.mark.parametrize("birthday", [True, False], ids=["birthday", "quiet"])
+async def test_admin_test_replies_fit_with_the_longest_template(test_cog, conn, birthday):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.set_config_value(conn, "message_template", "{name}" + "x" * 1494)
+    if birthday:
+        db.upsert_birthday(conn, 111, 8, 25)
+
+    interaction = await run_test_command(test_cog)
+
+    assert all(len(message) <= 2000 for message in replies(interaction))
+    assert "x" * 1494 in reply_text(interaction)
+
+
+def test_config_message_template_is_length_limited():
+    parameter = AdminCog.config_message.get_parameter("template")
+
+    assert (parameter.min_value, parameter.max_value) == (1, 1500)

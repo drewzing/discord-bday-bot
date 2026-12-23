@@ -16,6 +16,7 @@ from bot.scheduler import (
     DiscordPoster,
     build_catchup_message,
     build_todays_message,
+    effective_time,
     perform_catchup,
     perform_daily_check,
     run_tick,
@@ -70,12 +71,13 @@ class ListLogger:
     def __init__(self):
         self.warnings = []
         self.errors = []
+        self.infos = []
 
     def warning(self, msg, *args):
         self.warnings.append(msg % args if args else msg)
 
     def info(self, msg, *args):
-        pass
+        self.infos.append(msg % args if args else msg)
 
     def exception(self, msg, *args):
         self.errors.append(msg % args if args else msg)
@@ -205,12 +207,14 @@ async def test_perform_daily_check_no_channel_skips_but_advances_date(conn):
 @pytest.mark.asyncio
 async def test_perform_daily_check_no_birthdays_still_advances_date(conn):
     poster = RecordingPoster()
+    logger = ListLogger()
     now = datetime(2026, 8, 25, 9, 0, tzinfo=ZoneInfo("UTC"))
 
-    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=ListLogger(), state=DeliveryState())
+    await perform_daily_check(conn, poster, now, announce_hour=9, announce_minute=0, logger=logger, state=DeliveryState())
 
     assert poster.sent == []
     assert db.get_last_checked_date(conn) == date(2026, 8, 25)
+    assert logger.infos == ["Checked 2026-08-25: no birthdays today"]
 
 
 @pytest.mark.asyncio
@@ -485,3 +489,12 @@ async def test_perform_catchup_warning_counts_every_missed_birthday(conn):
     await perform_catchup(conn, FlakyPoster(), date(2026, 8, 25), logger, DeliveryState())
 
     assert "3 missed birthday(s)" in logger.warnings[0]
+
+
+def test_effective_time_prefers_stored_settings_over_defaults(conn):
+    assert effective_time(conn, 9, 30) == (9, 30)
+
+    db.set_config_value(conn, "announce_hour", "14")
+    db.set_config_value(conn, "announce_minute", "0")
+
+    assert effective_time(conn, 9, 30) == (14, 0)

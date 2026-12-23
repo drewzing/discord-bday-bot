@@ -26,6 +26,9 @@ class FakeResponse:
     def __init__(self):
         self.send_message = AsyncMock()
 
+    def is_done(self):
+        return False
+
 
 class FakeInteraction:
     def __init__(self, user: FakeUser):

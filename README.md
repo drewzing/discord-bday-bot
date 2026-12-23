@@ -31,8 +31,10 @@ the first time), an admin needs to:
 3. `/birthday-admin import` — paste in the existing friend group's birthdays, one
    `<@user> MM/DD` per line, to backfill everyone at once. Entries may also be
    separated by spaces, in case your Discord client removes line breaks.
-4. `/birthday-admin test silent:true` — post a preview in the configured channel
-   without pinging `@everyone`, to confirm formatting looks right.
+4. `/birthday-admin test` to check the channel, time and message. If someone has
+   a birthday today, it also posts the announcement publicly in the configured
+   channel and mentions that person; add `ping_everyone:true` to ping `@everyone`
+   too. On other days nothing is posted and you see a sample.
 
 ## If an announcement does not appear
 
@@ -66,7 +68,7 @@ Everything lives under two top-level commands — `/birthday` for everyone, `/bi
 | `/birthday-admin config message template` | Manage Server | Set the message template (must include `{name}`) |
 | `/birthday-admin config time hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
 | `/birthday-admin import entries` | Manage Server | Bulk-import `<@user> MM/DD` lines |
-| `/birthday-admin test [silent]` | Manage Server | Preview today's announcement on demand |
+| `/birthday-admin test [ping_everyone]` | Manage Server | Check the settings; on a birthday, post the announcement in the channel |
 
 ## Development
 

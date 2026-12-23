@@ -8,7 +8,12 @@ from discord.ext import commands
 
 from bot import announce, dates, db
 from bot.replies import send_lines
-from bot.scheduler import build_todays_message
+from bot.scheduler import (
+    ChannelNotFoundError,
+    DiscordPoster,
+    build_todays_message,
+    effective_time,
+)
 
 logger = logging.getLogger("discord_bday_bot")
 
@@ -72,10 +77,19 @@ class AdminCog(commands.Cog):
         parent=admin_group,
     )
 
-    def __init__(self, bot, db_path: str, timezone: str = "UTC"):
+    def __init__(
+        self,
+        bot,
+        db_path: str,
+        timezone: str = "UTC",
+        announce_hour: int = 9,
+        announce_minute: int = 0,
+    ):
         self.bot = bot
         self.db_path = db_path
         self.timezone = timezone
+        self.announce_hour = announce_hour
+        self.announce_minute = announce_minute
 
     def _get_conn(self):
         return contextlib.closing(db.get_connection(self.db_path))
@@ -105,7 +119,9 @@ class AdminCog(commands.Cog):
 
     @config_group.command(name="message", description="Set the birthday announcement message template")
     @app_commands.describe(template="Message template; must include {name}")
-    async def config_message(self, interaction: discord.Interaction, template: str):
+    async def config_message(
+        self, interaction: discord.Interaction, template: app_commands.Range[str, 1, 1500]
+    ):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
                 "You need the Manage Server permission to set the message template.",
@@ -197,10 +213,10 @@ class AdminCog(commands.Cog):
 
     @admin_group.command(
         name="test",
-        description="Trigger today's birthday announcement logic on demand",
+        description="Post today's announcement in the set channel, or show a sample and the settings",
     )
-    @app_commands.describe(silent="If true, posts without the @everyone ping (default: false)")
-    async def admin_test(self, interaction: discord.Interaction, silent: bool = False):
+    @app_commands.describe(ping_everyone="Ping @everyone with the test post (default: false)")
+    async def admin_test(self, interaction: discord.Interaction, ping_everyone: bool = False):
         if not self._require_manage_guild(interaction):
             await interaction.response.send_message(
                 "You need the Manage Server permission to run /birthday-admin test.",
@@ -208,17 +224,46 @@ class AdminCog(commands.Cog):
             )
             return
 
-        today = dates.today_in(self.timezone)
         with self._get_conn() as conn:
-            message = build_todays_message(conn, today)
+            message = build_todays_message(conn, dates.today_in(self.timezone))
+            channel_id_raw = db.get_config_value(conn, "announcement_channel_id")
+            template = db.get_config_value(conn, "message_template") or announce.DEFAULT_TEMPLATE
+            hour, minute = effective_time(conn, self.announce_hour, self.announce_minute)
+
+        channel_id = int(channel_id_raw) if channel_id_raw is not None else None
+        problem = None
+        if channel_id is not None:
+            channel = self.bot.get_channel(channel_id)
+            problem = channel_problem(channel) if channel else "The bot cannot find this channel."
 
         if message is None:
-            await interaction.response.send_message(
-                "No birthdays today — nothing to announce.", ephemeral=True
-            )
-            return
-
-        if silent:
-            await interaction.response.send_message(message)
+            sample = announce.render_announcement(template, [interaction.user.id])
+            lines = [
+                "No birthdays today, so nothing was posted.",
+                f"Sample: @everyone {sample}",
+            ]
+        elif channel_id is None:
+            lines = ["No announcement channel is set. Use /birthday-admin config channel first."]
         else:
-            await interaction.response.send_message(f"@everyone {message}")
+            # Posting can take longer than Discord waits for a first reply.
+            await interaction.response.defer(ephemeral=True)
+            content = f"@everyone {message}" if ping_everyone else message
+            try:
+                # No nonce: a shared one would make Discord drop the real announcement.
+                await DiscordPoster(self.bot).send(channel_id, content)
+            except (discord.HTTPException, ChannelNotFoundError) as error:
+                logger.warning("admin test: could not post in %s: %s", channel_id, error)
+                lines = [f"Could not post in <#{channel_id}>: {error}"]
+            else:
+                logger.info("admin test: %s posted a test in %s", interaction.user.id, channel_id)
+                lines = [f"Posted in <#{channel_id}>."]
+
+        lines += [
+            f"Channel: <#{channel_id}>" if channel_id is not None else "Channel: not set",
+            f"Time: {hour:02d}:{minute:02d} {self.timezone}",
+            f"Message: {template}",
+        ]
+        if problem:
+            lines.append(problem)
+
+        await send_lines(interaction, lines, allowed_mentions=discord.AllowedMentions.none())

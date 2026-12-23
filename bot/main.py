@@ -25,7 +25,9 @@ def build_bot(config: Config) -> commands.Bot:
         from bot.scheduler import start_loop
 
         await bot.add_cog(BirthdaysCog(bot, config.db_path, config.timezone))
-        await bot.add_cog(AdminCog(bot, config.db_path, config.timezone))
+        await bot.add_cog(AdminCog(
+            bot, config.db_path, config.timezone, config.announce_hour, config.announce_minute
+        ))
 
         if config.guild_id is not None:
             guild = discord.Object(id=config.guild_id)

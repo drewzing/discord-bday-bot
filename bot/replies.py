@@ -16,9 +16,20 @@ def chunk_lines(lines: list[str], limit: int = MESSAGE_LIMIT) -> list[str]:
     return chunks
 
 
-async def send_lines(interaction: discord.Interaction, lines: list[str]) -> None:
-    """Reply privately with `lines`, using follow-up messages if one is not enough."""
-    first, *rest = chunk_lines(lines)
-    await interaction.response.send_message(first, ephemeral=True)
-    for chunk in rest:
-        await interaction.followup.send(chunk, ephemeral=True)
+async def send_lines(
+    interaction: discord.Interaction,
+    lines: list[str],
+    allowed_mentions: discord.AllowedMentions | None = None,
+) -> None:
+    """Reply privately with `lines`, using follow-up messages if one is not enough.
+
+    Works both before and after the interaction has been responded to or deferred.
+    """
+    options = {"ephemeral": True}
+    if allowed_mentions is not None:
+        options["allowed_mentions"] = allowed_mentions
+    chunks = chunk_lines(lines)
+    if not interaction.response.is_done():
+        await interaction.response.send_message(chunks.pop(0), **options)
+    for chunk in chunks:
+        await interaction.followup.send(chunk, **options)

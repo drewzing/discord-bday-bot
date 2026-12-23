@@ -62,3 +62,16 @@ async def test_commands_are_registered_guild_only(monkeypatch):
 
     contexts = {c.name: c.to_dict(bot.tree)["contexts"] for c in bot.tree.get_commands()}
     assert contexts == {"birthday": [0], "birthday-admin": [0]}  # 0 = GUILD
+
+
+async def test_setup_hook_gives_the_admin_cog_the_configured_time(monkeypatch):
+    config = _config()
+    config.announce_hour, config.announce_minute = 7, 45
+    bot = build_bot(config)
+    monkeypatch.setattr("bot.scheduler.start_loop", Mock())
+    monkeypatch.setattr(bot.tree, "sync", AsyncMock())
+
+    await bot.setup_hook()
+
+    cog = bot.get_cog("AdminCog")
+    assert (cog.announce_hour, cog.announce_minute) == (7, 45)
