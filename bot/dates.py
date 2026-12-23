@@ -1,5 +1,11 @@
 import calendar
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+
+def today_in(timezone: str, now: datetime | None = None) -> date:
+    zone = ZoneInfo(timezone)
+    return (now.astimezone(zone) if now else datetime.now(zone)).date()
 
 
 def is_valid_month_day(month: int, day: int) -> bool:

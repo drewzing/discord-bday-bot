@@ -1,7 +1,5 @@
 import logging
 import re
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
@@ -176,7 +174,7 @@ class AdminCog(commands.Cog):
             return
 
         conn = self._get_conn()
-        today = datetime.now(ZoneInfo("UTC")).date()
+        today = dates.today_in(self.timezone)
         message = build_todays_message(conn, today)
 
         if message is None:

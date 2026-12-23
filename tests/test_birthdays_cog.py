@@ -1,8 +1,9 @@
+from datetime import date
 from unittest.mock import AsyncMock
 
 import pytest
 
-from bot import db
+from bot import dates, db
 from bot.cogs.birthdays import BirthdaysCog
 
 
@@ -31,7 +32,7 @@ class FakeInteraction:
 
 @pytest.fixture
 def cog(conn, monkeypatch):
-    instance = BirthdaysCog(bot=None, db_path=":memory:")
+    instance = BirthdaysCog(bot=None, db_path=":memory:", timezone="UTC")
     monkeypatch.setattr(instance, "_get_conn", lambda: conn)
     return instance
 
@@ -196,3 +197,17 @@ async def test_birthday_list_lists_sorted_by_upcoming(cog, conn):
     message = args[0]
     assert "<@111>" in message and "<@222>" in message
     assert kwargs.get("ephemeral") is True
+
+
+async def test_birthday_list_sorts_by_configured_timezone(cog, conn, monkeypatch):
+    # 21:00 on Aug 25 in New York is already Aug 26 in UTC.
+    monkeypatch.setattr(dates, "today_in", {"America/New_York": date(2026, 8, 25)}.get)
+    cog.timezone = "America/New_York"
+    db.upsert_birthday(conn, 111, 8, 25)
+    db.upsert_birthday(conn, 222, 8, 26)
+    interaction = FakeInteraction(FakeUser(111))
+
+    await cog.birthday_list.callback(cog, interaction)
+
+    lines = interaction.response.send_message.call_args.args[0].splitlines()
+    assert [line.split()[0] for line in lines] == ["<@111>", "<@222>"]

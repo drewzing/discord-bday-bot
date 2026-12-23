@@ -1,10 +1,10 @@
-from datetime import datetime
+from datetime import date, datetime
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
 import pytest
 
-from bot import db
+from bot import dates, db
 from bot.cogs.admin import AdminCog, parse_import_line
 
 
@@ -262,3 +262,14 @@ async def test_admin_test_silent_omits_everyone(cog, conn):
     args, kwargs = interaction.response.send_message.call_args
     assert not args[0].startswith("@everyone")
     assert "<@111>" in args[0]
+
+
+async def test_admin_test_uses_configured_timezone(tz_cog, conn, monkeypatch):
+    # 21:00 on Aug 25 in New York is already Aug 26 in UTC.
+    monkeypatch.setattr(dates, "today_in", {"America/New_York": date(2026, 8, 25)}.get)
+    db.upsert_birthday(conn, 111, 8, 25)
+    interaction = FakeInteraction(FakeUser(999))
+
+    await tz_cog.admin_test.callback(tz_cog, interaction, silent=True)
+
+    assert "<@111>" in interaction.response.send_message.call_args.args[0]

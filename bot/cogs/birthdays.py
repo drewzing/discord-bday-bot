@@ -1,6 +1,4 @@
 import logging
-from datetime import datetime
-from zoneinfo import ZoneInfo
 
 import discord
 from discord import app_commands
@@ -14,9 +12,10 @@ logger = logging.getLogger("discord_bday_bot")
 class BirthdaysCog(commands.Cog):
     birthday_group = app_commands.Group(name="birthday", description="Birthday tracking commands")
 
-    def __init__(self, bot, db_path: str):
+    def __init__(self, bot, db_path: str, timezone: str):
         self.bot = bot
         self.db_path = db_path
+        self.timezone = timezone
 
     def _get_conn(self):
         return db.get_connection(self.db_path)
@@ -128,7 +127,7 @@ class BirthdaysCog(commands.Cog):
             await interaction.response.send_message("No birthdays are on file yet.", ephemeral=True)
             return
 
-        today = datetime.now(ZoneInfo("UTC")).date()
+        today = dates.today_in(self.timezone)
         ordered = dates.sort_by_upcoming(birthdays, today)
         lines = [f"<@{user_id}> — {month}/{day}" for user_id, month, day in ordered]
 

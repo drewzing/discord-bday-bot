@@ -24,7 +24,7 @@ def build_bot(config: Config) -> commands.Bot:
         from bot.cogs.birthdays import BirthdaysCog
         from bot.scheduler import start_loop
 
-        await bot.add_cog(BirthdaysCog(bot, config.db_path))
+        await bot.add_cog(BirthdaysCog(bot, config.db_path, config.timezone))
         await bot.add_cog(AdminCog(bot, config.db_path, config.timezone))
 
         if config.guild_id is not None:

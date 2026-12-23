@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timezone
 
 from bot import dates
 
@@ -96,3 +96,10 @@ def test_sort_by_upcoming_orders_by_next_occurrence():
     result = dates.sort_by_upcoming(birthdays, date(2026, 8, 25))
 
     assert result == [(333, 8, 25), (111, 12, 3), (222, 1, 15)]
+
+
+def test_today_in_uses_the_given_timezone():
+    instant = datetime(2026, 8, 26, 1, 0, tzinfo=timezone.utc)
+
+    assert dates.today_in("UTC", instant) == date(2026, 8, 26)
+    assert dates.today_in("America/New_York", instant) == date(2026, 8, 25)
