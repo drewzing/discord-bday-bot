@@ -77,6 +77,10 @@ the first time), an admin needs to:
 
 Announcements post at 9:00 in your `TZ` unless you change the time.
 
+To show the bot under another name in your server, right-click it in the member
+list and choose **Change Nickname**. This needs the Manage Nicknames permission.
+The command names stay the same.
+
 ## If an announcement does not appear
 
 Check the logs with `docker compose logs`. When a post fails, the bot logs
