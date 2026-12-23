@@ -38,7 +38,7 @@ def render_catchup(entries: list[tuple[int, int, int, date]]) -> str:
         rest = len(parts) - shown
         names = parts[:shown] + ([f"{rest} more"] if rest else [])
         message = (
-            "Sorry, I was offline and missed a few birthdays — "
+            "Sorry, I was offline and missed a few birthdays: "
             f"happy belated birthday to {_join_names(names)}! 🎉"
         )
         if len(message) <= MESSAGE_LIMIT:

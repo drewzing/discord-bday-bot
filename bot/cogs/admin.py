@@ -219,12 +219,12 @@ class AdminCog(commands.Cog):
         for line in split_import_entries(entries):
             parsed = parse_import_line(line)
             if parsed is None:
-                skipped.append(f"`{line}` — could not parse (expected `{_IMPORT_EXAMPLE}`)")
+                skipped.append(f"`{line}`: could not parse (expected `{_IMPORT_EXAMPLE}`)")
                 unparsed = True
                 continue
             user_id, month, day = parsed
             if not dates.is_valid_month_day(month, day):
-                skipped.append(f"`{line}` — invalid date")
+                skipped.append(f"`{line}`: invalid date")
                 continue
             try:
                 if not await members.is_member(interaction.guild, user_id):

@@ -39,7 +39,7 @@ def test_render_catchup_single_entry():
     result = announce.render_catchup(entries)
 
     assert result == (
-        "Sorry, I was offline and missed a few birthdays — "
+        "Sorry, I was offline and missed a few birthdays: "
         "happy belated birthday to <@111> (Aug 25)! 🎉"
     )
 
@@ -50,7 +50,7 @@ def test_render_catchup_multiple_entries():
     result = announce.render_catchup(entries)
 
     assert result == (
-        "Sorry, I was offline and missed a few birthdays — "
+        "Sorry, I was offline and missed a few birthdays: "
         "happy belated birthday to <@111> (Aug 25) and <@222> (Aug 27)! 🎉"
     )
 

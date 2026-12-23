@@ -147,6 +147,6 @@ class BirthdaysCog(commands.Cog):
 
         today = dates.today_in(self.timezone)
         ordered = dates.sort_by_upcoming(birthdays, today)
-        lines = [f"<@{user_id}> — {month}/{day}" for user_id, month, day in ordered]
+        lines = [f"<@{user_id}>: {month}/{day}" for user_id, month, day in ordered]
 
         await send_lines(interaction, lines)

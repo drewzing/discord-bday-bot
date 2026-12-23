@@ -209,7 +209,7 @@ async def test_birthday_list_lists_sorted_by_upcoming(cog, conn, monkeypatch):
 
     args, kwargs = interaction.response.send_message.call_args
     message = args[0]
-    assert [line.split()[0] for line in message.splitlines()] == ["<@333>", "<@222>", "<@111>"]
+    assert [line.split(":")[0] for line in message.splitlines()] == ["<@333>", "<@222>", "<@111>"]
     assert kwargs.get("ephemeral") is True
 
 
@@ -224,7 +224,7 @@ async def test_birthday_list_sorts_by_configured_timezone(cog, conn, monkeypatch
     await cog.birthday_list.callback(cog, interaction)
 
     lines = interaction.response.send_message.call_args.args[0].splitlines()
-    assert [line.split()[0] for line in lines] == ["<@222>", "<@111>"]
+    assert [line.split(":")[0] for line in lines] == ["<@222>", "<@111>"]
 
 
 @pytest.mark.parametrize(

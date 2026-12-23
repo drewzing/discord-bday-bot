@@ -580,7 +580,7 @@ async def test_admin_import_explains_the_id_once_when_lines_cannot_be_parsed(cog
     await cog.admin_import.callback(cog, interaction, entries="@sam 08/25\n@kim 12/03")
 
     lines = reply_text(interaction).splitlines()
-    assert lines[1] == "`@sam 08/25` — could not parse (expected `<@123456789012345678> 08/25`)"
+    assert lines[1] == "`@sam 08/25`: could not parse (expected `<@123456789012345678> 08/25`)"
     assert lines[-1] == ID_HINT
     assert lines.count(ID_HINT) == 1
 
