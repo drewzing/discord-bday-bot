@@ -11,7 +11,9 @@ import pytest
 from bot import db
 from bot.config import Config
 from bot.scheduler import (
+    ChannelNotFoundError,
     DeliveryState,
+    DiscordPoster,
     build_catchup_message,
     build_todays_message,
     perform_catchup,
@@ -441,3 +443,34 @@ async def test_start_loop_survives_a_failed_post(tmp_path, days_ago):
         assert loop.is_running()
     finally:
         loop.cancel()
+
+
+async def test_discord_poster_raises_when_channel_is_missing():
+    poster = DiscordPoster(SimpleNamespace(get_channel=lambda _id: None))
+
+    with pytest.raises(ChannelNotFoundError, match="555"):
+        await poster.send(555, "hi")
+
+
+async def test_run_tick_missing_channel_is_logged_and_retried(db_path):
+    channel = SimpleNamespace(send=AsyncMock())
+    channels = {}
+    poster = DiscordPoster(SimpleNamespace(get_channel=channels.get))
+    state, logger = DeliveryState(), ListLogger()
+
+    await tick(db_path, poster, NINE_AM, state, logger)
+    assert len(logger.errors) == 1
+    assert last_checked(db_path) == date(2026, 8, 24)
+
+    channels[555] = channel
+    await tick(db_path, poster, NINE_AM + timedelta(minutes=1), state)
+
+    channel.send.assert_awaited_once_with(
+        "@everyone 🎉 Happy Birthday <@111>! 🎉", nonce="daily-2026-08-25"
+    )
+    assert last_checked(db_path) == date(2026, 8, 25)
+
+
+def test_discord_py_enforces_nonces():
+    with discord.http.handle_message_parameters(content="hi", nonce="n") as params:
+        assert params.payload["enforce_nonce"] is True

@@ -54,6 +54,10 @@ def build_catchup_message(conn: sqlite3.Connection, today: date) -> str | None:
     return announce.render_catchup(entries)
 
 
+class ChannelNotFoundError(Exception):
+    pass
+
+
 class Poster(Protocol):
     async def send(self, channel_id: int, content: str, nonce: str | None = None) -> None: ...
 
@@ -64,8 +68,9 @@ class DiscordPoster:
 
     async def send(self, channel_id: int, content: str, nonce: str | None = None) -> None:
         channel = self.bot.get_channel(channel_id)
-        if channel is not None:
-            await channel.send(content, nonce=nonce)
+        if channel is None:
+            raise ChannelNotFoundError(f"Announcement channel {channel_id} not found")
+        await channel.send(content, nonce=nonce)
 
 
 async def perform_catchup(
