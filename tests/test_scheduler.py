@@ -436,9 +436,11 @@ async def test_start_loop_survives_a_failed_post(tmp_path, days_ago):
             raise outcomes.pop()
         delivered.set()
 
+    guild = SimpleNamespace(get_member=lambda _id: object())
     bot = SimpleNamespace(
         wait_until_ready=AsyncMock(),
-        get_channel=lambda _id: SimpleNamespace(send=send),
+        get_channel=lambda _id: SimpleNamespace(send=send, guild=guild),
+        guilds=[guild],
     )
 
     loop = start_loop(bot, Config("token", "UTC", path, 0, 0))
@@ -530,6 +532,7 @@ async def test_start_loop_removes_departed_people_before_announcing_them(tmp_pat
     bot = SimpleNamespace(
         wait_until_ready=AsyncMock(),
         get_channel=lambda _id: SimpleNamespace(send=send, guild=guild),
+        guilds=[guild],
     )
 
     loop = start_loop(bot, Config("token", "UTC", path, 0, 0))
@@ -554,6 +557,7 @@ async def test_start_loop_cleans_up_once_per_local_day_before_the_check(monkeypa
 
     async def cleanup(*_args):
         events.append(("cleanup", Clock.current.day))
+        return True
 
     async def check(*_args):
         events.append(("check", Clock.current.day))
@@ -602,3 +606,49 @@ async def test_start_loop_logs_ready_only_after_discord_is_connected(monkeypatch
         assert ready in caplog.messages
     finally:
         loop.cancel()
+
+
+@pytest.mark.parametrize(
+    "result, cleanup_minutes",
+    [
+        (True, [0]),
+        (None, list(range(40))),  # channel not cached: no API call, so every tick
+        (False, [0, 15, 30]),
+    ],
+    ids=["done", "channel-not-ready", "failed"],
+)
+async def test_start_loop_retries_an_unfinished_cleanup(monkeypatch, result, cleanup_minutes):
+    start = datetime(2026, 8, 25, 10, 0, tzinfo=UTC)
+
+    class Clock(datetime):
+        current = start
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current
+
+    cleanups = []
+    done = asyncio.Event()
+
+    async def cleanup(*_args):
+        cleanups.append((Clock.current - start) // timedelta(minutes=1))
+        return result
+
+    async def check(*_args):
+        Clock.current += timedelta(minutes=1)
+        if Clock.current >= start + timedelta(minutes=40):
+            done.set()
+            await asyncio.Event().wait()  # hold the loop here
+
+    monkeypatch.setattr("bot.scheduler.datetime", Clock)
+    monkeypatch.setattr("bot.members.remove_departed", cleanup)
+    monkeypatch.setattr("bot.scheduler.run_tick", check)
+
+    loop = start_loop(SimpleNamespace(wait_until_ready=AsyncMock()), Config("t", "UTC", ":memory:", 9, 0))
+    loop.change_interval(seconds=0.001)
+    try:
+        await asyncio.wait_for(done.wait(), timeout=10)
+    finally:
+        loop.cancel()
+
+    assert cleanups == cleanup_minutes

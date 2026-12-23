@@ -22,26 +22,57 @@ async def is_member(guild, user_id: int) -> bool:
     return True
 
 
-async def remove_departed(bot, db_path: str, logger) -> None:
-    """Delete the birthdays of people who left the announcement channel's server. Never raises."""
+async def remove_departed(bot, db_path: str, logger) -> bool | None:
+    """Delete the birthdays of people who left the announcement channel's server.
+
+    True: done, or deliberately left alone. None: the channel is not visible yet, so
+    nobody was looked up. False: something failed. Never raises.
+    """
     try:
         with contextlib.closing(db.get_connection(db_path)) as conn:
             channel_id = db.get_config_value(conn, "announcement_channel_id")
             user_ids = [user_id for user_id, _month, _day in db.list_birthdays(conn)]
 
         # Without the channel there is no telling which server the birthdays belong to.
-        channel = bot.get_channel(int(channel_id)) if channel_id is not None else None
+        if channel_id is None:
+            return True
+        if len(bot.guilds) != 1:
+            logger.warning(
+                "cleanup: the bot is in %d servers, not one; keeping every birthday", len(bot.guilds)
+            )
+            return True
+        channel = bot.get_channel(int(channel_id))
         if channel is None:
-            return
+            return None
 
+        departed: list[int] = []
+        present = 0
+        failed = False
         for user_id in user_ids:
             try:
                 if await is_member(channel.guild, user_id):
-                    continue
-                with contextlib.closing(db.get_connection(db_path)) as conn:
-                    db.delete_birthday(conn, user_id)
-                logger.info("cleanup: removed the birthday of departed member %s", user_id)
+                    present += 1
+                else:
+                    departed.append(user_id)
             except Exception:
-                logger.exception("cleanup: could not check or remove %s; skipping", user_id)
+                failed = True
+                logger.exception("cleanup: could not check %s; keeping their birthday", user_id)
+
+        # Nobody confirmed present: this may well be the wrong server.
+        if len(user_ids) >= 2 and departed and not present:
+            if failed:
+                return False
+            logger.warning(
+                "cleanup: all %d stored people look departed (wrong server?); keeping every birthday",
+                len(user_ids),
+            )
+            return True
+
+        for user_id in departed:
+            with contextlib.closing(db.get_connection(db_path)) as conn:
+                db.delete_birthday(conn, user_id)
+            logger.info("cleanup: removed the birthday of departed member %s", user_id)
+        return not failed
     except Exception:
         logger.exception("cleanup: could not remove the birthdays of departed members")
+        return False

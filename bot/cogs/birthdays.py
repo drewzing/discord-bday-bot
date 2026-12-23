@@ -109,6 +109,12 @@ class BirthdaysCog(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_remove(self, member: discord.Member):
+        if len(self.bot.guilds) != 1:
+            logger.warning(
+                "on_member_remove: the bot is in %d servers, not one; keeping %s's birthday",
+                len(self.bot.guilds), member.id,
+            )
+            return
         with self._get_conn() as conn:
             deleted = db.delete_birthday(conn, member.id)
         if deleted:

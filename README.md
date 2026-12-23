@@ -15,7 +15,8 @@ Each announcement pings `@everyone`, and there is no setting to turn that off.
      its role) in that channel's own permission settings.
    - Turn off **Public Bot** on the Bot page. If Discord refuses, first set the
      install link on the Installation page to **None**. A bot added to a second
-     server would show and change the first server's birthdays there.
+     server would show and change the first server's birthdays there, and
+     automatic removal of people who left stops working.
 2. Copy `.env.example` to `.env` and fill in `DISCORD_BOT_TOKEN` and `TZ`. For
    `TZ`, use a name such as `America/New_York` from the
    [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones),

@@ -39,9 +39,12 @@ class FakeInteraction:
         self.followup = SimpleNamespace(send=AsyncMock())
 
 
+ONE_SERVER = SimpleNamespace(guilds=[object()])
+
+
 @pytest.fixture
 def cog(conn, monkeypatch):
-    instance = BirthdaysCog(bot=None, db_path=":memory:", timezone="UTC")
+    instance = BirthdaysCog(bot=ONE_SERVER, db_path=":memory:", timezone="UTC")
     monkeypatch.setattr(instance, "_get_conn", lambda: nullcontext(conn))
     return instance
 
@@ -240,7 +243,7 @@ async def test_commands_close_their_connection(tmp_path, opened, command, kwargs
 
 
 async def test_on_member_remove_closes_its_connection(tmp_path, opened):
-    cog = BirthdaysCog(bot=None, db_path=str(tmp_path / "bot.db"), timezone="UTC")
+    cog = BirthdaysCog(bot=ONE_SERVER, db_path=str(tmp_path / "bot.db"), timezone="UTC")
 
     await cog.on_member_remove(FakeUser(111))
 
@@ -312,3 +315,13 @@ async def test_birthday_set_says_who_sees_it_and_when_it_is_too_late_for_today(
     if already_ran:
         expected += ALREADY_RAN
     interaction.response.send_message.assert_awaited_once_with(expected, ephemeral=True)
+
+
+async def test_on_member_remove_keeps_the_birthday_when_in_several_servers(cog, conn, caplog):
+    cog.bot = SimpleNamespace(guilds=[object(), object()])
+    db.upsert_birthday(conn, 111, 8, 25)
+
+    await cog.on_member_remove(FakeUser(111))
+
+    assert db.get_birthday(conn, 111) == (8, 25)
+    assert [record.levelname for record in caplog.records] == ["WARNING"]

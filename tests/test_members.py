@@ -40,17 +40,22 @@ class FakeGuild:
 class ListLogger:
     def __init__(self):
         self.infos = []
+        self.warnings = []
         self.errors = []
 
     def info(self, msg, *args):
         self.infos.append(msg % args if args else msg)
+
+    def warning(self, msg, *args):
+        self.warnings.append(msg % args if args else msg)
 
     def exception(self, msg, *args):
         self.errors.append(msg % args if args else msg)
 
 
 def bot_with(guild):
-    return SimpleNamespace(get_channel={555: SimpleNamespace(guild=guild)}.get)
+    channels = {555: SimpleNamespace(guild=guild)}
+    return SimpleNamespace(get_channel=channels.get, guilds=[guild])
 
 
 @pytest.fixture
@@ -114,8 +119,9 @@ async def test_is_member_raises_every_other_error(error):
 async def test_remove_departed_deletes_only_people_who_left(db_path):
     logger = ListLogger()
 
-    await remove_departed(bot_with(FakeGuild(lookups={111: unknown_member()})), db_path, logger)
+    bot = bot_with(FakeGuild(lookups={111: unknown_member()}))
 
+    assert await remove_departed(bot, db_path, logger) is True
     assert stored_ids(db_path) == [222]
     assert len(logger.infos) == 1 and "111" in logger.infos[0]
 
@@ -123,7 +129,7 @@ async def test_remove_departed_deletes_only_people_who_left(db_path):
 async def test_remove_departed_keeps_people_who_are_still_there(db_path):
     logger = ListLogger()
 
-    await remove_departed(bot_with(FakeGuild(cached=[111])), db_path, logger)
+    assert await remove_departed(bot_with(FakeGuild(cached=[111])), db_path, logger) is True
 
     assert stored_ids(db_path) == [111, 222]
     assert logger.infos == [] and logger.errors == []
@@ -140,12 +146,14 @@ async def test_remove_departed_keeps_people_who_are_still_there(db_path):
     ids=["unknown-guild", "forbidden", "server-error", "unexpected"],
 )
 async def test_remove_departed_skips_a_person_it_cannot_check(db_path, error):
-    guild = FakeGuild(lookups={111: error, 222: unknown_member()})
+    conn = db.get_connection(db_path)
+    db.upsert_birthday(conn, 333, 1, 1)  # still there, so this is the right server
+    conn.close()
+    guild = FakeGuild(cached=[333], lookups={111: error, 222: unknown_member()})
     logger = ListLogger()
 
-    await remove_departed(bot_with(guild), db_path, logger)
-
-    assert stored_ids(db_path) == [111]
+    assert await remove_departed(bot_with(guild), db_path, logger) is False
+    assert stored_ids(db_path) == [111, 333]
     assert len(logger.errors) == 1 and "111" in logger.errors[0]
 
 
@@ -156,19 +164,19 @@ async def test_remove_departed_does_nothing_without_a_configured_channel(db_path
     conn.close()
     guild = FakeGuild(lookups={111: unknown_member(), 222: unknown_member()})
 
-    await remove_departed(bot_with(guild), db_path, ListLogger())
-
+    assert await remove_departed(bot_with(guild), db_path, ListLogger()) is True
     assert stored_ids(db_path) == [111, 222]
     guild.fetch_member.assert_not_awaited()
 
 
 async def test_remove_departed_does_nothing_when_the_channel_is_not_found(db_path):
     # A bot started against a different server does not see the configured channel.
-    bot = SimpleNamespace(get_channel=lambda _id: None)
+    bot = SimpleNamespace(get_channel=lambda _id: None, guilds=[object()])
+    logger = ListLogger()
 
-    await remove_departed(bot, db_path, ListLogger())
-
+    assert await remove_departed(bot, db_path, logger) is None
     assert stored_ids(db_path) == [111, 222]
+    assert logger.warnings == [] and logger.errors == []
 
 
 @pytest.mark.parametrize("failing", ["get_channel", "database"])
@@ -186,14 +194,14 @@ async def test_remove_departed_never_raises(db_path, monkeypatch, failing):
             patched.setattr(db, "list_birthdays", broken)
         else:
             bot.get_channel = broken
-        await remove_departed(bot, db_path, logger)
+        assert await remove_departed(bot, db_path, logger) is False
 
     assert stored_ids(db_path) == [111, 222]
     assert len(logger.errors) == 1
 
 
 async def test_remove_departed_holds_no_connection_while_asking_discord(db_path, opened):
-    guild = FakeGuild()
+    guild = FakeGuild(cached=[222])
     open_during_lookup = []
 
     async def fetch(user_id):
@@ -210,4 +218,43 @@ async def test_remove_departed_holds_no_connection_while_asking_discord(db_path,
 
     assert open_during_lookup == []
     assert all(is_closed(connection) for connection in opened)
-    assert stored_ids(db_path) == [333]
+    assert stored_ids(db_path) == [222, 333]
+
+
+@pytest.mark.parametrize("guild_count", [0, 2])
+async def test_remove_departed_does_nothing_unless_in_exactly_one_server(db_path, guild_count):
+    guild = FakeGuild(lookups={111: unknown_member()})
+    bot = bot_with(guild)
+    bot.guilds = [guild] * guild_count
+    logger = ListLogger()
+
+    assert await remove_departed(bot, db_path, logger) is True
+    assert stored_ids(db_path) == [111, 222]
+    assert len(logger.warnings) == 1
+    guild.fetch_member.assert_not_awaited()
+
+
+async def test_remove_departed_keeps_everyone_when_everyone_looks_departed(db_path):
+    guild = FakeGuild(lookups={111: unknown_member(), 222: unknown_member()})
+    logger = ListLogger()
+
+    assert await remove_departed(bot_with(guild), db_path, logger) is True
+    assert stored_ids(db_path) == [111, 222]
+    assert len(logger.warnings) == 1
+
+
+async def test_remove_departed_deletes_nothing_when_nobody_is_confirmed_present(db_path):
+    guild = FakeGuild(lookups={111: unknown_member(), 222: OSError("network down")})
+
+    assert await remove_departed(bot_with(guild), db_path, ListLogger()) is False
+    assert stored_ids(db_path) == [111, 222]
+
+
+async def test_remove_departed_can_remove_the_only_stored_person(db_path):
+    conn = db.get_connection(db_path)
+    db.delete_birthday(conn, 222)
+    conn.close()
+    guild = FakeGuild(lookups={111: unknown_member()})
+
+    assert await remove_departed(bot_with(guild), db_path, ListLogger()) is True
+    assert stored_ids(db_path) == []

@@ -208,15 +208,19 @@ def start_loop(bot, config) -> tasks.Loop:
     logger = logging.getLogger("discord_bday_bot")
     state = DeliveryState()
     cleaned_up_on: date | None = None
+    retry_cleanup_at: datetime | None = None  # UTC
 
     @tasks.loop(minutes=1)
     async def _tick():
-        nonlocal cleaned_up_on
+        nonlocal cleaned_up_on, retry_cleanup_at
         now = datetime.now(tz)
+        now_utc = now.astimezone(timezone.utc)
         # Before the check, so someone who left during downtime is not announced.
-        if cleaned_up_on != now.date():
-            await members.remove_departed(bot, config.db_path, logger)
-            cleaned_up_on = now.date()
+        if cleaned_up_on != now.date() and (retry_cleanup_at is None or now_utc >= retry_cleanup_at):
+            completed = await members.remove_departed(bot, config.db_path, logger)
+            retry_cleanup_at = now_utc + SLOW_RETRY if completed is False else None
+            if completed:
+                cleaned_up_on = now.date()
         await run_tick(
             config.db_path,
             poster,
