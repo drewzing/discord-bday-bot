@@ -11,6 +11,7 @@ import pytest
 
 from bot import db
 from bot.config import Config
+from tests.conftest import is_closed
 from bot.scheduler import (
     ChannelNotFoundError,
     DeliveryState,
@@ -652,3 +653,53 @@ async def test_start_loop_retries_an_unfinished_cleanup(monkeypatch, result, cle
         loop.cancel()
 
     assert cleanups == cleanup_minutes
+
+
+async def test_start_loop_posts_at_the_configured_time_in_the_configured_timezone(tmp_path, monkeypatch):
+    # 14:30 in New York on Aug 25 is 18:30 UTC.
+    class Clock(datetime):
+        current = datetime(2026, 8, 25, 18, 29, tzinfo=UTC)
+
+        @classmethod
+        def now(cls, tz=None):
+            return cls.current.astimezone(tz)
+
+    path = str(tmp_path / "bot.db")
+    conn = db.get_connection(path)
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, 8, 25)
+    db.set_last_checked_date(conn, date(2026, 8, 24))
+    conn.close()
+    ticks = asyncio.Queue()
+    real_run_tick = run_tick
+
+    async def observed(*args):
+        await real_run_tick(*args)
+        ticks.put_nowait(None)
+
+    monkeypatch.setattr("bot.scheduler.datetime", Clock)
+    monkeypatch.setattr("bot.scheduler.run_tick", observed)
+    monkeypatch.setattr("bot.members.remove_departed", AsyncMock(return_value=True))
+    channel = SimpleNamespace(send=AsyncMock())
+    bot = SimpleNamespace(wait_until_ready=AsyncMock(), get_channel=lambda _id: channel)
+
+    loop = start_loop(bot, Config("t", "America/New_York", path, 14, 30))
+    loop.change_interval(seconds=0.01)
+    try:
+        for _ in range(3):
+            await asyncio.wait_for(ticks.get(), timeout=5)
+        channel.send.assert_not_awaited()  # 14:29
+
+        Clock.current = datetime(2026, 8, 25, 18, 30, tzinfo=UTC)
+        for _ in range(3):
+            await asyncio.wait_for(ticks.get(), timeout=5)
+        channel.send.assert_awaited_once()
+    finally:
+        loop.cancel()
+
+
+@pytest.mark.parametrize("errors", [(), (OSError("network down"),)], ids=["success", "failure"])
+async def test_run_tick_closes_its_connection(db_path, opened, errors):
+    await tick(db_path, FlakyPoster(*errors), NINE_AM, DeliveryState())
+
+    assert [is_closed(connection) for connection in opened] == [True]

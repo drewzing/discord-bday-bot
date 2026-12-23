@@ -165,3 +165,20 @@ async def test_a_failure_to_send_the_apology_is_only_logged(monkeypatch, caplog)
 
     messages = [r.getMessage() for r in caplog.records if r.name == "discord_bday_bot"]
     assert "could not tell the user that the command failed" in messages
+
+
+@pytest.mark.parametrize("guild_id", [None, 42], ids=["global", "one-server"])
+async def test_setup_hook_syncs_the_commands_and_starts_the_scheduler(monkeypatch, guild_id):
+    config = _config()
+    config.guild_id = guild_id
+    bot = build_bot(config)
+    start_loop, sync = Mock(), AsyncMock()
+    monkeypatch.setattr("bot.scheduler.start_loop", start_loop)
+    monkeypatch.setattr(bot.tree, "sync", sync)
+
+    await bot.setup_hook()
+
+    start_loop.assert_called_once_with(bot, config)
+    sync.assert_awaited_once()
+    synced_to = sync.await_args.kwargs.get("guild")
+    assert (synced_to.id if synced_to else None) == guild_id

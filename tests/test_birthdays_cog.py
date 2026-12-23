@@ -198,16 +198,18 @@ async def test_birthday_list_empty(cog, conn):
 
 
 @pytest.mark.asyncio
-async def test_birthday_list_lists_sorted_by_upcoming(cog, conn):
-    db.upsert_birthday(conn, 111, 12, 3)
+async def test_birthday_list_lists_sorted_by_upcoming(cog, conn, monkeypatch):
+    monkeypatch.setattr(dates, "today_in", lambda _timezone: date(2026, 12, 20))
+    db.upsert_birthday(conn, 111, 12, 3)  # already past: next year
     db.upsert_birthday(conn, 222, 1, 15)
+    db.upsert_birthday(conn, 333, 12, 25)
     interaction = FakeInteraction(FakeUser(111))
 
     await cog.birthday_list.callback(cog, interaction)
 
     args, kwargs = interaction.response.send_message.call_args
     message = args[0]
-    assert "<@111>" in message and "<@222>" in message
+    assert [line.split()[0] for line in message.splitlines()] == ["<@333>", "<@222>", "<@111>"]
     assert kwargs.get("ephemeral") is True
 
 
@@ -215,14 +217,14 @@ async def test_birthday_list_sorts_by_configured_timezone(cog, conn, monkeypatch
     # 21:00 on Aug 25 in New York is already Aug 26 in UTC.
     monkeypatch.setattr(dates, "today_in", {"America/New_York": date(2026, 8, 25)}.get)
     cog.timezone = "America/New_York"
-    db.upsert_birthday(conn, 111, 8, 25)
-    db.upsert_birthday(conn, 222, 8, 26)
+    db.upsert_birthday(conn, 111, 8, 26)
+    db.upsert_birthday(conn, 222, 8, 25)
     interaction = FakeInteraction(FakeUser(111))
 
     await cog.birthday_list.callback(cog, interaction)
 
     lines = interaction.response.send_message.call_args.args[0].splitlines()
-    assert [line.split()[0] for line in lines] == ["<@111>", "<@222>"]
+    assert [line.split()[0] for line in lines] == ["<@222>", "<@111>"]
 
 
 @pytest.mark.parametrize(
