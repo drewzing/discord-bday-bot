@@ -20,6 +20,10 @@ Built with Python 3.12 and [discord.py](https://github.com/Rapptz/discord.py).
 
 ## Setup
 
+You need a computer that stays on, with [Git](https://git-scm.com/downloads) and
+[Docker](https://docs.docker.com/get-started/get-docker/) (including Docker
+Compose).
+
 1. Create a Discord application and bot at https://discord.com/developers/applications.
    - Enable the **Server Members Intent** (Bot > Privileged Gateway Intents).
    - Invite the bot with the `bot` and `applications.commands` scopes, and the
@@ -31,11 +35,19 @@ Built with Python 3.12 and [discord.py](https://github.com/Rapptz/discord.py).
      install link on the Installation page to **None**. A bot added to a second
      server would show and change the first server's birthdays there, and
      automatic removal of people who left stops working.
-2. Copy `.env.example` to `.env` and fill in `DISCORD_BOT_TOKEN` and `TZ`. For
+2. Download the project:
+
+   ```bash
+   git clone https://github.com/drewzing/discord-bday-bot.git
+   cd discord-bday-bot
+   ```
+
+3. Copy `.env.example` to `.env` and fill in two values: `DISCORD_BOT_TOKEN`
+   (choose **Reset Token** on the Bot page to get it) and `TZ`. For
    `TZ`, use a name such as `America/New_York` from the
    [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones),
    not an abbreviation such as `EST`, which ignores daylight time.
-3. Run:
+4. Start the bot:
 
    ```bash
    docker compose up -d --build
@@ -91,6 +103,36 @@ birthday appears in a belated message instead.
 
 If no announcement channel is set, that day's birthdays are skipped and not
 posted later.
+
+## Back up and update
+
+Everything the bot stores is in the `data` folder. To back it up, stop the bot
+while you copy the folder:
+
+```bash
+docker compose stop
+cp -r data "data-backup-$(date +%F-%H%M%S)"
+docker compose start
+```
+
+To update, make a backup first, then run:
+
+```bash
+git pull
+docker compose up -d --build
+```
+
+Your `.env` and `data` are not changed by an update.
+
+To restore a backup, use its folder name in the third line. The current data is
+kept in a `data-old` folder.
+
+```bash
+docker compose stop
+mv data "data-old-$(date +%F-%H%M%S)"
+cp -r data-backup-DATE data
+docker compose start
+```
 
 ## Commands
 
