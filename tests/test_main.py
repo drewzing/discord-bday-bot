@@ -6,7 +6,7 @@ import pytest
 
 from bot import db
 from bot.config import Config
-from bot.main import build_bot
+from bot.main import build_bot, run
 
 
 def _config():
@@ -182,3 +182,16 @@ async def test_setup_hook_syncs_the_commands_and_starts_the_scheduler(monkeypatc
     sync.assert_awaited_once()
     synced_to = sync.await_args.kwargs.get("guild")
     assert (synced_to.id if synced_to else None) == guild_id
+
+
+def test_run_leaves_logging_to_this_module(monkeypatch):
+    calls = []
+    monkeypatch.setenv("DISCORD_BOT_TOKEN", "token")
+    monkeypatch.setattr("dotenv.load_dotenv", lambda: None)
+    monkeypatch.setattr(
+        "discord.ext.commands.Bot.run", lambda self, token, **options: calls.append((token, options))
+    )
+
+    run()
+
+    assert calls == [("token", {"log_handler": None})]

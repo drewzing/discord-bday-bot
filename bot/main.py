@@ -19,7 +19,7 @@ def build_bot(config: Config) -> commands.Bot:
     intents.members = True
     intents.message_content = False
 
-    bot = commands.Bot(command_prefix="!", intents=intents)
+    bot = commands.Bot(command_prefix=commands.when_mentioned, intents=intents)
     bot.config = config
 
     @bot.tree.error
@@ -67,7 +67,8 @@ def run() -> None:
     load_dotenv()
     config = load_config()
     bot = build_bot(config)
-    bot.run(config.discord_token)
+    # Logging is already set up above; discord.py's own handler would print twice.
+    bot.run(config.discord_token, log_handler=None)
 
 
 if __name__ == "__main__":
