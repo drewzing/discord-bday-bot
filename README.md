@@ -52,9 +52,10 @@ the first time), an admin needs to:
 2. `/birthday-admin config message` — optional; skip to keep the default `🎉 Happy Birthday {name}! 🎉`.
 3. `/birthday-admin import` — paste in the existing friend group's birthdays to
    backfill everyone at once, one `<@123456789012345678> 08/25` per line. The
-   number is the person's Discord user ID: turn on Developer Mode (User Settings
-   > Advanced), then right-click them and choose Copy User ID. Entries may also
-   be separated by spaces, in case your Discord client removes line breaks.
+   number is the person's Discord user ID: turn on Developer Mode
+   (User Settings > Advanced), then right-click them and choose Copy User ID.
+   Entries may also be separated by spaces, in case your Discord client removes
+   line breaks.
 4. `/birthday-admin test` to check the channel, time and message. If someone has
    a birthday today, it also posts the announcement publicly in the configured
    channel and mentions that person; add `ping_everyone:true` to ping `@everyone`
@@ -69,6 +70,9 @@ Check the logs with `docker compose logs`. When a post fails, the bot logs
 minutes. Once the cause is fixed (usually a missing channel permission) the
 announcement goes out without a restart. If the day has already ended, the
 birthday appears in a belated message instead.
+
+If no announcement channel is set, that day's birthdays are skipped and not
+posted later.
 
 ## Commands
 
