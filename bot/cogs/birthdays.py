@@ -11,7 +11,9 @@ logger = logging.getLogger("discord_bday_bot")
 
 
 class BirthdaysCog(commands.Cog):
-    birthday_group = app_commands.Group(name="birthday", description="Birthday tracking commands")
+    birthday_group = app_commands.guild_only(
+        app_commands.Group(name="birthday", description="Birthday tracking commands")
+    )
 
     def __init__(self, bot, db_path: str, timezone: str):
         self.bot = bot

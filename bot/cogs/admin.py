@@ -23,10 +23,12 @@ def parse_import_line(line: str) -> tuple[int, int, int] | None:
 
 
 class AdminCog(commands.Cog):
-    admin_group = app_commands.Group(
-        name="birthday-admin",
-        description="Admin-only birthday bot configuration",
-        default_permissions=discord.Permissions(manage_guild=True),
+    admin_group = app_commands.guild_only(
+        app_commands.Group(
+            name="birthday-admin",
+            description="Admin-only birthday bot configuration",
+            default_permissions=discord.Permissions(manage_guild=True),
+        )
     )
     config_group = app_commands.Group(
         name="config",

@@ -51,3 +51,14 @@ async def test_setup_hook_gives_both_cogs_the_configured_timezone(monkeypatch):
 
     assert bot.get_cog("BirthdaysCog").timezone == "America/New_York"
     assert bot.get_cog("AdminCog").timezone == "America/New_York"
+
+
+async def test_commands_are_registered_guild_only(monkeypatch):
+    bot = build_bot(_config())
+    monkeypatch.setattr("bot.scheduler.start_loop", Mock())
+    monkeypatch.setattr(bot.tree, "sync", AsyncMock())
+
+    await bot.setup_hook()
+
+    contexts = {c.name: c.to_dict(bot.tree)["contexts"] for c in bot.tree.get_commands()}
+    assert contexts == {"birthday": [0], "birthday-admin": [0]}  # 0 = GUILD
