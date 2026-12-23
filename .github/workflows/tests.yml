@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -q
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t discord-bday-bot .
+      - name: Check that the bot starts and rejects a bad token
+        run: |
+          docker run --rm -e DISCORD_BOT_TOKEN=invalid discord-bday-bot > bot.log 2>&1 || true
+          cat bot.log
+          grep -q LoginFailure bot.log
