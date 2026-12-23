@@ -8,6 +8,10 @@ from bot.config import Config, load_config
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("discord_bday_bot")
 
+_COMMAND_FAILED = (
+    "Something went wrong and the command may not have finished. The bot's log has the details."
+)
+
 
 def build_bot(config: Config) -> commands.Bot:
     intents = discord.Intents.default()
@@ -17,6 +21,19 @@ def build_bot(config: Config) -> commands.Bot:
 
     bot = commands.Bot(command_prefix="!", intents=intents)
     bot.config = config
+
+    @bot.tree.error
+    async def on_command_error(interaction: discord.Interaction, error: Exception):
+        command = interaction.command
+        name = command.qualified_name if command else "unknown"
+        logger.error("command %s failed", name, exc_info=error)
+        try:
+            if interaction.response.is_done():
+                await interaction.followup.send(_COMMAND_FAILED, ephemeral=True)
+            else:
+                await interaction.response.send_message(_COMMAND_FAILED, ephemeral=True)
+        except Exception:
+            logger.exception("could not tell the user that the command failed")
 
     @bot.event
     async def setup_hook():

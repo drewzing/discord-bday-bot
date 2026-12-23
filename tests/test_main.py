@@ -1,5 +1,10 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
+import discord
+import pytest
+
+from bot import db
 from bot.config import Config
 from bot.main import build_bot
 
@@ -102,3 +107,61 @@ async def test_import_descriptions_show_a_numeric_example(monkeypatch):
     command = bot.get_cog("AdminCog").admin_import
     for text in (command.description, command.get_parameter("entries").description):
         assert "<@123456789012345678> 08/25" in text
+
+
+SORRY = "Something went wrong and the command may not have finished. The bot's log has the details."
+
+
+class FailingInteraction:
+    """A /birthday me invocation as discord.py's command tree receives it."""
+
+    type = discord.InteractionType.application_command
+    data = {"name": "birthday", "type": 1, "options": [{"name": "me", "type": 1, "options": []}]}
+    guild = guild_id = _state = None
+    command_failed = False
+
+    def __init__(self, responded: bool):
+        self.user = SimpleNamespace(id=111)
+        self.response = SimpleNamespace(is_done=lambda: responded, send_message=AsyncMock())
+        self.followup = SimpleNamespace(send=AsyncMock())
+
+    @property
+    def command(self):
+        return self._cs_command
+
+
+async def run_failing_command(monkeypatch, interaction):
+    """Dispatch through the real tree, with the database broken."""
+    bot = build_bot(_config())
+    monkeypatch.setattr("bot.scheduler.start_loop", Mock())
+    monkeypatch.setattr(bot.tree, "sync", AsyncMock())
+    await bot.setup_hook()
+    monkeypatch.setattr(db, "get_connection", Mock(side_effect=OSError("disk gone")))
+
+    await bot.tree._call(interaction)
+
+
+@pytest.mark.parametrize("responded", [False, True], ids=["unanswered", "deferred"])
+async def test_a_failing_command_is_logged_and_answered(monkeypatch, caplog, responded):
+    interaction = FailingInteraction(responded)
+
+    await run_failing_command(monkeypatch, interaction)
+
+    used, unused = interaction.response.send_message, interaction.followup.send
+    if responded:
+        used, unused = unused, used
+    used.assert_awaited_once_with(SORRY, ephemeral=True)
+    unused.assert_not_awaited()
+    errors = [r for r in caplog.records if r.name == "discord_bday_bot" and r.levelname == "ERROR"]
+    assert len(errors) == 1 and "birthday me" in errors[0].getMessage()
+    assert "disk gone" in str(errors[0].exc_info[1])
+
+
+async def test_a_failure_to_send_the_apology_is_only_logged(monkeypatch, caplog):
+    interaction = FailingInteraction(responded=False)
+    interaction.response.send_message.side_effect = OSError("network down")
+
+    await run_failing_command(monkeypatch, interaction)
+
+    messages = [r.getMessage() for r in caplog.records if r.name == "discord_bday_bot"]
+    assert "could not tell the user that the command failed" in messages

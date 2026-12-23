@@ -1,9 +1,11 @@
+import asyncio
 from contextlib import nullcontext
 from datetime import date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from zoneinfo import ZoneInfo
 
+import aiohttp
 import discord
 import pytest
 
@@ -608,3 +610,52 @@ async def test_admin_test_pings_everyone_only_when_asked_even_if_the_template_do
 
     allowed = channel.send.await_args.kwargs["allowed_mentions"].to_dict()
     assert sorted(allowed["parse"]) == parsed
+
+
+def response_error(cls, status):
+    return cls(SimpleNamespace(status=status, reason="test"), "test")
+
+
+NETWORK_ERRORS = [OSError("connection reset"), asyncio.TimeoutError(), aiohttp.ClientError("broken")]
+NETWORK_IDS = ["os", "timeout", "aiohttp"]
+
+
+@pytest.mark.parametrize(
+    "error",
+    [response_error(discord.HTTPException, 500), response_error(discord.Forbidden, 403)],
+    ids=["http", "forbidden"],
+)
+async def test_admin_test_reports_every_refusal_by_discord(test_cog, conn, channel, error):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, 8, 25)
+    channel.send.side_effect = error
+
+    interaction = await run_test_command(test_cog)
+
+    assert reply_text(interaction).startswith(f"Could not post in <#555>: {error}\n")
+
+
+@pytest.mark.parametrize("error", NETWORK_ERRORS, ids=NETWORK_IDS)
+async def test_admin_test_does_not_claim_failure_after_a_network_error(test_cog, conn, channel, error):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.upsert_birthday(conn, 111, 8, 25)
+    channel.send.side_effect = error
+
+    interaction = await run_test_command(test_cog)
+
+    detail = str(error) or "TimeoutError"
+    assert reply_text(interaction) == f"Could not confirm the post in <#555>: {detail}\n" + SETTINGS
+
+
+@pytest.mark.parametrize(
+    "error",
+    [response_error(discord.HTTPException, 500), *NETWORK_ERRORS],
+    ids=["http", *NETWORK_IDS],
+)
+async def test_admin_import_reports_every_failed_lookup(cog, conn, error):
+    interaction = FakeInteraction(FakeUser(111), FakeGuild({222: error}))
+
+    await cog.admin_import.callback(cog, interaction, entries="<@222> 08/25\n<@444> 1/2")
+
+    assert db.list_birthdays(conn) == [(444, 1, 2)]
+    assert "`<@222> 08/25`: could not check membership, try again" in reply_text(interaction)

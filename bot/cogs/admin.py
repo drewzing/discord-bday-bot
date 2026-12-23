@@ -1,7 +1,9 @@
+import asyncio
 import contextlib
 import logging
 import re
 
+import aiohttp
 import discord
 from discord import app_commands
 from discord.ext import commands
@@ -16,6 +18,9 @@ from bot.scheduler import (
 )
 
 logger = logging.getLogger("discord_bday_bot")
+
+# Failures to reach Discord at all, as opposed to Discord saying no.
+_NETWORK_ERRORS = (OSError, asyncio.TimeoutError, aiohttp.ClientError)
 
 _IMPORT_LINE_RE = re.compile(r"^<@!?(\d+)>\s+(\d{1,2})/(\d{1,2})$")
 _BEFORE_MENTION_RE = re.compile(r"(?=<@!?\d+>)")
@@ -214,7 +219,7 @@ class AdminCog(commands.Cog):
                 if not await members.is_member(interaction.guild, user_id):
                     skipped.append(f"`{line}`: not a member of this server")
                     continue
-            except discord.HTTPException as error:
+            except (discord.HTTPException, *_NETWORK_ERRORS) as error:
                 logger.warning("admin import: could not look up %s: %s", user_id, error)
                 skipped.append(f"`{line}`: could not check membership, try again")
                 continue
@@ -281,6 +286,11 @@ class AdminCog(commands.Cog):
             except (discord.HTTPException, ChannelNotFoundError) as error:
                 logger.warning("admin test: could not post in %s: %s", channel_id, error)
                 lines = [f"Could not post in <#{channel_id}>: {error}"]
+            except _NETWORK_ERRORS as error:
+                # The connection broke, so the post may have gone out anyway.
+                detail = str(error) or type(error).__name__
+                logger.warning("admin test: could not confirm the post in %s: %s", channel_id, detail)
+                lines = [f"Could not confirm the post in <#{channel_id}>: {detail}"]
             else:
                 logger.info("admin test: %s posted a test in %s", interaction.user.id, channel_id)
                 lines = [f"Posted in <#{channel_id}>."]
