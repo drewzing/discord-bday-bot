@@ -273,7 +273,11 @@ class AdminCog(commands.Cog):
             content = f"@everyone {message}" if ping_everyone else message
             try:
                 # No nonce: a shared one would make Discord drop the real announcement.
-                await DiscordPoster(self.bot).send(channel_id, content)
+                # The template may itself say @everyone, so the flag decides what pings.
+                mentions = discord.AllowedMentions(
+                    everyone=ping_everyone, roles=ping_everyone, users=True
+                )
+                await DiscordPoster(self.bot).send(channel_id, content, allowed_mentions=mentions)
             except (discord.HTTPException, ChannelNotFoundError) as error:
                 logger.warning("admin test: could not post in %s: %s", channel_id, error)
                 lines = [f"Could not post in <#{channel_id}>: {error}"]

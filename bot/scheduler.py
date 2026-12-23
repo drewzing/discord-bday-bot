@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Protocol
 
+import discord
 from discord.ext import tasks
 
 from bot import announce, dates, db, members
@@ -72,11 +73,18 @@ class DiscordPoster:
     def __init__(self, bot):
         self.bot = bot
 
-    async def send(self, channel_id: int, content: str, nonce: str | None = None) -> None:
+    async def send(
+        self,
+        channel_id: int,
+        content: str,
+        nonce: str | None = None,
+        allowed_mentions: discord.AllowedMentions | None = None,
+    ) -> None:
         channel = self.bot.get_channel(channel_id)
         if channel is None:
             raise ChannelNotFoundError(f"Announcement channel {channel_id} not found")
-        await channel.send(content, nonce=nonce)
+        options = {} if allowed_mentions is None else {"allowed_mentions": allowed_mentions}
+        await channel.send(content, nonce=nonce, **options)
 
 
 def effective_time(conn: sqlite3.Connection, default_hour: int, default_minute: int) -> tuple[int, int]:

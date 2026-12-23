@@ -403,7 +403,9 @@ async def test_admin_test_posts_in_the_configured_channel(test_cog, conn, channe
     interaction = await run_test_command(test_cog, **kwargs)
 
     # No nonce: a shared one would make Discord drop the real announcement.
-    channel.send.assert_awaited_once_with(posted, nonce=None)
+    channel.send.assert_awaited_once()
+    assert channel.send.await_args.args == (posted,)
+    assert channel.send.await_args.kwargs["nonce"] is None
     interaction.response.defer.assert_awaited_once_with(ephemeral=True)
     assert reply_text(interaction) == "Posted in <#555>.\n" + SETTINGS
 
@@ -588,3 +590,21 @@ async def test_admin_import_omits_the_id_hint_when_every_line_parsed(cog, entrie
     await cog.admin_import.callback(cog, interaction, entries=entries)
 
     assert ID_HINT not in reply_text(interaction)
+
+
+@pytest.mark.parametrize(
+    "kwargs, parsed",
+    [({}, ["users"]), ({"ping_everyone": True}, ["everyone", "roles", "users"])],
+    ids=["default", "ping"],
+)
+async def test_admin_test_pings_everyone_only_when_asked_even_if_the_template_does(
+    test_cog, conn, channel, kwargs, parsed
+):
+    db.set_config_value(conn, "announcement_channel_id", "555")
+    db.set_config_value(conn, "message_template", "@everyone @here cake for {name}")
+    db.upsert_birthday(conn, 111, 8, 25)
+
+    await run_test_command(test_cog, **kwargs)
+
+    allowed = channel.send.await_args.kwargs["allowed_mentions"].to_dict()
+    assert sorted(allowed["parse"]) == parsed
