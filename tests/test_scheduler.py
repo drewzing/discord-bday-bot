@@ -474,3 +474,14 @@ async def test_run_tick_missing_channel_is_logged_and_retried(db_path):
 def test_discord_py_enforces_nonces():
     with discord.http.handle_message_parameters(content="hi", nonce="n") as params:
         assert params.payload["enforce_nonce"] is True
+
+
+async def test_perform_catchup_warning_counts_every_missed_birthday(conn):
+    db.set_last_checked_date(conn, date(2026, 8, 20))
+    for user_id, day in [(111, 21), (222, 22), (333, 22)]:
+        db.upsert_birthday(conn, user_id, 8, day)
+    logger = ListLogger()
+
+    await perform_catchup(conn, FlakyPoster(), date(2026, 8, 25), logger, DeliveryState())
+
+    assert "3 missed birthday(s)" in logger.warnings[0]

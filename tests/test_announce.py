@@ -53,3 +53,14 @@ def test_render_catchup_multiple_entries():
         "Sorry, I was offline and missed a few birthdays — "
         "happy belated birthday to <@111> (Aug 25) and <@222> (Aug 27)! 🎉"
     )
+
+
+def test_render_catchup_caps_length_and_counts_the_rest():
+    entries = [(10**18 + i, 8, 25, date(2026, 8, 25)) for i in range(200)]
+
+    result = announce.render_catchup(entries)
+
+    shown = result.count("<@")
+    assert len(result) <= announce.MESSAGE_LIMIT
+    assert 0 < shown < 200
+    assert f"and {200 - shown} more! 🎉" in result

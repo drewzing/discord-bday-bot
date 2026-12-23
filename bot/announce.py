@@ -2,6 +2,9 @@ from datetime import date
 
 DEFAULT_TEMPLATE = "🎉 Happy Birthday {name}! 🎉"
 
+# Discord's limit is 2000; the margin avoids depending on how it counts emoji.
+MESSAGE_LIMIT = 1900
+
 _MONTH_ABBR = [
     "", "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -30,7 +33,14 @@ def render_catchup(entries: list[tuple[int, int, int, date]]) -> str:
         f"<@{user_id}> ({_MONTH_ABBR[month]} {day})"
         for user_id, month, day, _missed_date in entries
     ]
-    return (
-        "Sorry, I was offline and missed a few birthdays — "
-        f"happy belated birthday to {_join_names(parts)}! 🎉"
-    )
+    shown = len(parts)
+    while True:
+        rest = len(parts) - shown
+        names = parts[:shown] + ([f"{rest} more"] if rest else [])
+        message = (
+            "Sorry, I was offline and missed a few birthdays — "
+            f"happy belated birthday to {_join_names(names)}! 🎉"
+        )
+        if len(message) <= MESSAGE_LIMIT:
+            return message
+        shown -= 1

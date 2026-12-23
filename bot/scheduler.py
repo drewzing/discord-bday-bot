@@ -35,18 +35,24 @@ def build_todays_message(conn: sqlite3.Connection, today: date) -> str | None:
     return announce.render_announcement(template, user_ids)
 
 
-def build_catchup_message(conn: sqlite3.Connection, today: date) -> str | None:
+def missed_birthdays(conn: sqlite3.Connection, today: date) -> list[tuple[int, int, int, date]]:
     last_checked = db.get_last_checked_date(conn)
     gap_days = dates.missed_days(last_checked, today)
 
     if not gap_days:
-        return None
+        return []
 
     birthdays = db.list_birthdays(conn)
     entries = []
     for missed_date in gap_days:
         for user_id, month, day in dates.birthdays_matching_date(birthdays, missed_date):
             entries.append((user_id, month, day, missed_date))
+
+    return entries
+
+
+def build_catchup_message(conn: sqlite3.Connection, today: date) -> str | None:
+    entries = missed_birthdays(conn, today)
 
     if not entries:
         return None
@@ -98,7 +104,10 @@ async def perform_catchup(
 
     if message is not None:
         if channel_id_raw is None:
-            logger.warning("Catch-up: %d missed birthday(s) but no announcement channel configured", 1)
+            logger.warning(
+                "Catch-up: %d missed birthday(s) but no announcement channel configured",
+                len(missed_birthdays(conn, today)),
+            )
         else:
             await poster.send(int(channel_id_raw), message, nonce=f"catchup-{today}")
             state.unsaved_marker = yesterday
