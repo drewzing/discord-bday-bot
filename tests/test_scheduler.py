@@ -1,4 +1,5 @@
 import asyncio
+import logging
 import sqlite3
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
@@ -577,3 +578,27 @@ async def test_start_loop_cleans_up_once_per_local_day_before_the_check(monkeypa
         ("cleanup", 25), ("check", 25), ("check", 25),
         ("cleanup", 26), ("check", 26), ("check", 26),
     ]
+
+
+async def test_start_loop_logs_ready_only_after_discord_is_connected(monkeypatch, caplog):
+    caplog.set_level(logging.INFO, logger="discord_bday_bot")
+    ready = "Ready: connected to Discord, birthday checks are running"
+    connected, ticked = asyncio.Event(), asyncio.Event()
+
+    async def check(*_args):
+        ticked.set()
+
+    monkeypatch.setattr("bot.members.remove_departed", AsyncMock())
+    monkeypatch.setattr("bot.scheduler.run_tick", check)
+    bot = SimpleNamespace(wait_until_ready=connected.wait)
+
+    loop = start_loop(bot, Config("token", "UTC", ":memory:", 9, 0))
+    try:
+        await asyncio.sleep(0.05)
+        assert ready not in caplog.messages
+
+        connected.set()
+        await asyncio.wait_for(ticked.wait(), timeout=5)
+        assert ready in caplog.messages
+    finally:
+        loop.cancel()

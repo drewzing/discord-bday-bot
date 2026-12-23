@@ -230,6 +230,7 @@ def start_loop(bot, config) -> tasks.Loop:
     @_tick.before_loop
     async def _startup():
         await bot.wait_until_ready()
+        logger.info("Ready: connected to Discord, birthday checks are running")
 
     _tick.start()
     return _tick

@@ -1,7 +1,6 @@
 services:
   discord-bday-bot:
     build: .
-    container_name: discord-bday-bot
     restart: unless-stopped
     env_file:
       - .env

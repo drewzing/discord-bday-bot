@@ -2,6 +2,7 @@
 
 A self-hosted Discord bot that tracks members' birthdays (month/day only) and
 posts an announcement in a configured channel each day a birthday occurs.
+Each announcement pings `@everyone`, and there is no setting to turn that off.
 
 ## Setup
 
@@ -12,7 +13,13 @@ posts an announcement in a configured channel each day a birthday occurs.
      your target server.
    - If the announcement channel is read-only or private, also allow the bot (or
      its role) in that channel's own permission settings.
-2. Copy `.env.example` to `.env` and fill in `DISCORD_BOT_TOKEN` and `TZ`.
+   - Turn off **Public Bot** on the Bot page. If Discord refuses, first set the
+     install link on the Installation page to **None**. A bot added to a second
+     server would show and change the first server's birthdays there.
+2. Copy `.env.example` to `.env` and fill in `DISCORD_BOT_TOKEN` and `TZ`. For
+   `TZ`, use a name such as `America/New_York` from the
+   [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones),
+   not an abbreviation such as `EST`, which ignores daylight time.
 3. Run:
 
    ```bash
@@ -20,6 +27,20 @@ posts an announcement in a configured channel each day a birthday occurs.
    ```
 
 The SQLite database is persisted at `./data/discord-bday-bot.db` on the host.
+
+## Check that it started
+
+Run `docker compose logs` and look for
+`Ready: connected to Discord, birthday checks are running`. If it is missing,
+look for one of these errors:
+
+| Error in the logs | Cause |
+|---|---|
+| `LoginFailure` | `DISCORD_BOT_TOKEN` is wrong |
+| `PrivilegedIntentsRequired` | The Server Members Intent is off |
+| `ZoneInfoNotFoundError` | `TZ` is not a valid time zone name |
+
+After fixing the cause, run `docker compose up -d`.
 
 ## First-run checklist
 
@@ -38,6 +59,8 @@ the first time), an admin needs to:
    channel and mentions that person; add `ping_everyone:true` to ping `@everyone`
    too. On other days nothing is posted and you see a sample.
 
+Announcements post at 9:00 in your `TZ` unless you change the time.
+
 ## If an announcement does not appear
 
 Check the logs with `docker compose logs`. When a post fails, the bot logs
@@ -46,34 +69,36 @@ minutes. Once the cause is fixed (usually a missing channel permission) the
 announcement goes out without a restart. If the day has already ended, the
 birthday appears in a belated message instead.
 
-## Running a second server
-
-Each deployment is a single, self-contained instance: one bot token, one `.env`,
-one SQLite file. There's no multi-guild support within a single running bot — to
-cover a different Discord server, deploy a second instance from the same codebase
-with its own bot token and its own `data/` volume (e.g. a second `docker compose`
-project directory, or a second service block with a different `env_file` and
-volume path). The two instances never share data.
-
 ## Commands
 
 Everything lives under two top-level commands — `/birthday` for everyone, `/birthday-admin`
-(hidden from non-admins in Discord's UI) for server configuration:
+(hidden from non-admins in Discord's UI) for server configuration.
+Commands work only in the server, not in DMs.
 
 | Command | Who | Description |
 |---|---|---|
 | `/birthday set month day [user]` | anyone (self); Manage Server (for `user`) | Set your birthday, or another member's |
 | `/birthday remove [user]` | anyone (self); Manage Server (for `user`) | Remove your birthday, or someone else's, even if they have left |
-| `/birthday me` | anyone | View your stored birthday (ephemeral) |
-| `/birthday list` | anyone | List all birthdays, soonest first (ephemeral) |
+| `/birthday me` | anyone | View your stored birthday (private reply) |
+| `/birthday list` | anyone | List all birthdays, soonest first (private reply) |
 | `/birthday-admin config channel channel` | Manage Server | Set the announcement channel |
 | `/birthday-admin config message template` | Manage Server | Set the message template (must include `{name}`) |
-| `/birthday-admin config time hour [minute]` | Manage Server | Set the local time (in the bot's configured `TZ`) the daily check runs; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` until changed again |
+| `/birthday-admin config time hour [minute]` | Manage Server | Set the daily announcement time in `TZ`; overrides `ANNOUNCE_HOUR`/`ANNOUNCE_MINUTE` |
 | `/birthday-admin import entries` | Manage Server | Bulk-import lines like `<@123456789012345678> 08/25` |
 | `/birthday-admin test [ping_everyone]` | Manage Server | Check the settings; on a birthday, post the announcement in the channel |
 
+Admin commands need the **Manage Server** permission. Allowing a role to use
+them in Discord's Integrations settings does not replace it.
+
 Leaving the server deletes your birthday, even if the bot was offline at the
 time. Someone who rejoins has to set it again.
+
+## Running a second server
+
+Each bot serves one server. For another, create a second Discord application,
+get a fresh copy of the project in a folder with a different name (Docker Compose
+names the project after its folder), and repeat the setup there with that bot's
+token. The two share no data.
 
 ## Development
 
