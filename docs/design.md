@@ -32,6 +32,8 @@ finished checking, which is saved in the database.
   not the post.
 - **Missed days are caught up.** If the bot was offline, or could not post all
   day, the missed birthdays go into one belated message.
+  A restored backup looks the same as time offline, so the restore steps in the
+  README mark the days since the backup as done.
 - **No channel means no post.** Birthdays that fall before an admin has chosen a
   channel are skipped and not posted later.
 - **February 29** birthdays are announced on February 28 in other years.

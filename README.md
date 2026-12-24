@@ -118,19 +118,32 @@ docker compose start
 To update, make a backup first, then run:
 
 ```bash
+git log -1 --format=%h
 git pull
 docker compose up -d --build
 ```
 
-Your `.env` and `data` are not changed by an update.
+The first line shows the version you are leaving. Note it in case you need to go
+back. Your `.env` and `data` are not changed by an update.
+
+To go back to that version, put it in place of `VERSION`:
+
+```bash
+git checkout VERSION
+docker compose up -d --build
+```
+
+Run `git switch master` before you update again.
 
 To restore a backup, use its folder name in the third line. The current data is
-kept in a `data-old` folder.
+kept in a `data-old` folder. The fourth line stops the bot from announcing
+birthdays again that have passed since the backup.
 
 ```bash
 docker compose stop
 mv data "data-old-$(date +%F-%H%M%S)"
 cp -r data-backup-DATE data
+docker compose run --rm discord-bday-bot python -m bot.skip_missed
 docker compose start
 ```
 
@@ -172,6 +185,13 @@ token. The two share no data.
 ```bash
 pip install -r requirements.txt
 pytest -v
+```
+
+`requirements.txt` pins every library to an exact version. To update them, use
+[uv](https://docs.astral.sh/uv/) and run the tests again:
+
+```bash
+uv pip compile --upgrade --universal --python-version 3.12 requirements.in -o requirements.txt
 ```
 
 ## License
