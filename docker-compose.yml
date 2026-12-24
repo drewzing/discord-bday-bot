@@ -1,6 +1,6 @@
 services:
   discord-bday-bot:
-    build: .
+    image: ghcr.io/drewzing/discord-bday-bot:${BOT_VERSION:-latest}
     restart: unless-stopped
     env_file:
       - .env

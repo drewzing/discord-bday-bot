@@ -20,9 +20,10 @@ Built with Python 3.12 and [discord.py](https://github.com/Rapptz/discord.py).
 
 ## Setup
 
-You need a computer that stays on, with [Git](https://git-scm.com/downloads) and
+You need a computer that stays on, with
 [Docker](https://docs.docker.com/get-started/get-docker/) (including Docker
-Compose).
+Compose). 64-bit Intel, AMD and ARM all work, so a Raspberry Pi needs a 64-bit
+system.
 
 1. Create a Discord application and bot at https://discord.com/developers/applications.
    - Enable the **Server Members Intent** (Bot > Privileged Gateway Intents).
@@ -35,14 +36,16 @@ Compose).
      install link on the Installation page to **None**. A bot added to a second
      server would show and change the first server's birthdays there, and
      automatic removal of people who left stops working.
-2. Download the project:
+2. Make a folder and download the two files the bot needs:
 
    ```bash
-   git clone https://github.com/drewzing/discord-bday-bot.git
+   mkdir discord-bday-bot
    cd discord-bday-bot
+   curl -fsSLO https://raw.githubusercontent.com/drewzing/discord-bday-bot/master/docker-compose.yml
+   curl -fsSL -o .env https://raw.githubusercontent.com/drewzing/discord-bday-bot/master/.env.example
    ```
 
-3. Copy `.env.example` to `.env` and fill in two values: `DISCORD_BOT_TOKEN`
+3. Open `.env` and fill in two values: `DISCORD_BOT_TOKEN`
    (choose **Reset Token** on the Bot page to get it) and `TZ`. For
    `TZ`, use a name such as `America/New_York` from the
    [list of time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones),
@@ -50,7 +53,7 @@ Compose).
 4. Start the bot:
 
    ```bash
-   docker compose up -d --build
+   docker compose up -d
    ```
 
 The SQLite database is persisted at `./data/discord-bday-bot.db` on the host.
@@ -118,22 +121,17 @@ docker compose start
 To update, make a backup first, then run:
 
 ```bash
-git log -1 --format=%h
-git pull
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
 
-The first line shows the version you are leaving. Note it in case you need to go
-back. Your `.env` and `data` are not changed by an update.
+Your `.env` and `data` are not changed by an update.
 
-To go back to that version, put it in place of `VERSION`:
-
-```bash
-git checkout VERSION
-docker compose up -d --build
-```
-
-Run `git switch master` before you update again.
+To go back to an earlier version, pick one from the
+[list of versions](https://github.com/drewzing/discord-bday-bot/pkgs/container/discord-bday-bot/versions)
+and set it in `.env`, for example `BOT_VERSION=1.0.0`. Then run
+`docker compose up -d`. The bot stays on that version until you remove the line
+and update again.
 
 To restore a backup, use its folder name in the third line. The current data is
 kept in a `data-old` folder. The fourth line stops the bot from announcing
@@ -179,16 +177,26 @@ to set it again.
 ## Running a second server
 
 Each bot serves one server. For another, create a second Discord application,
-get a fresh copy of the project in a folder with a different name (Docker Compose
-names the project after its folder), and repeat the setup there with that bot's
-token. The two share no data.
+and repeat the setup with that bot's token in a folder with a different name
+(Docker Compose names the project after its folder). The two share no data.
 
 ## Development
 
 ```bash
+git clone https://github.com/drewzing/discord-bday-bot.git
+cd discord-bday-bot
 pip install -r requirements.txt
 pytest -v
 ```
+
+To run your own changes in Docker, build the image under the published name, then
+start it with `docker compose up -d`:
+
+```bash
+docker build -t ghcr.io/drewzing/discord-bday-bot:latest .
+```
+
+Pushing a tag such as `v1.0.0` runs the tests and publishes that version.
 
 `requirements.txt` pins every library to an exact version. To update them, use
 [uv](https://docs.astral.sh/uv/) and run the tests again:

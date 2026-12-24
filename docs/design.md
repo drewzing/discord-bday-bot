@@ -66,3 +66,8 @@ hides.
 The bot needs the Server Members intent to notice when people leave. It does not
 read messages, so it does not ask for the Message Content intent. It only
 connects out to Discord and needs no open ports.
+
+## Usage data
+
+The bot sends no usage data. Its author sees only what GitHub counts, such as how
+often the Docker image has been downloaded.
