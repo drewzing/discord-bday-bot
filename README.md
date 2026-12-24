@@ -177,6 +177,21 @@ the time. When the bot cannot be sure someone left,
 [it keeps the birthday](docs/design.md#people-who-leave). Someone who rejoins has
 to set it again.
 
+## Security and privacy
+
+- **Keep it updated.** The image includes system software that needs security
+  fixes. Follow the [update steps](#back-up-and-update) to get the newest
+  published image. To pick up system fixes without waiting for a new version,
+  [build the image yourself](#development).
+- **What is stored.** Discord user IDs, birthdays without a year, and the bot's
+  settings, unencrypted in `data`. The logs also contain user IDs and birthdays.
+  Everyone in the server can see the birthday list.
+- **Where it goes.** The bot connects only to Discord and sends no usage data.
+- **Protect `.env`.** Anyone with the bot token can control the bot. If it leaks,
+  choose **Reset Token** on Discord's Bot page and put the new token in `.env`.
+- **Found a security problem?** Report it privately with
+  [Report a vulnerability](https://github.com/drewzing/discord-bday-bot/security/advisories/new).
+
 ## Running a second server
 
 Each bot serves one server. For another, create a second Discord application,
@@ -192,12 +207,12 @@ pip install -r requirements.txt
 pytest -v
 ```
 
-To run your own changes in Docker, copy `.env.example` to `.env` and fill it in,
+To run your own build in Docker, copy `.env.example` to `.env` and fill it in,
 leaving `BOT_VERSION` out. Build the image under the published name, then start it
-with `docker compose up -d`:
+with `docker compose up -d`. `--pull` fetches the newest system software:
 
 ```bash
-docker build -t ghcr.io/drewzing/discord-bday-bot:latest .
+docker build --pull -t ghcr.io/drewzing/discord-bday-bot:latest .
 ```
 
 Pushing a tag such as `v1.0.0` runs the tests and publishes that version.
