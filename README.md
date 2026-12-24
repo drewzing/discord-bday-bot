@@ -147,6 +147,9 @@ docker compose run --rm discord-bday-bot python -m bot.skip_missed
 docker compose start
 ```
 
+Any birthday the bot missed since the backup is skipped too. If you restore after
+the day's announcement time, that day's announcement is also skipped.
+
 ## Commands
 
 Everything lives under two top-level commands: `/birthday` for everyone, and `/birthday-admin`
