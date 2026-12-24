@@ -23,7 +23,7 @@ Built with Python 3.12 and [discord.py](https://github.com/Rapptz/discord.py).
 You need a computer that stays on, with
 [Docker](https://docs.docker.com/get-started/get-docker/) (including Docker
 Compose). 64-bit Intel, AMD and ARM all work, so a Raspberry Pi needs a 64-bit
-system.
+system. On Windows, run the commands in this README in Git Bash or WSL.
 
 1. Create a Discord application and bot at https://discord.com/developers/applications.
    - Enable the **Server Members Intent** (Bot > Privileged Gateway Intents).
@@ -142,8 +142,11 @@ docker compose stop
 mv data "data-old-$(date +%F-%H%M%S)"
 cp -r data-backup-DATE data
 docker compose run --rm discord-bday-bot python -m bot.skip_missed
-docker compose start
+docker compose up -d
 ```
+
+On a new computer, do the setup first but do not start the bot. Copy the backup
+folder there and skip the first two lines.
 
 Any birthday the bot missed since the backup is skipped too. If you restore after
 the day's announcement time, that day's announcement is also skipped.
@@ -189,8 +192,9 @@ pip install -r requirements.txt
 pytest -v
 ```
 
-To run your own changes in Docker, build the image under the published name, then
-start it with `docker compose up -d`:
+To run your own changes in Docker, copy `.env.example` to `.env` and fill it in,
+leaving `BOT_VERSION` out. Build the image under the published name, then start it
+with `docker compose up -d`:
 
 ```bash
 docker build -t ghcr.io/drewzing/discord-bday-bot:latest .
